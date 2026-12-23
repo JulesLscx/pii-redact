@@ -29,6 +29,14 @@ _PARTICLE = r"(?-i:(?:van|von|der|den|de|del|della|da|di|du|la|le|bin|al|el)[ ])
 _NAME = rf"{_WORD}(?:[ ]{_PARTICLE}{{0,2}}{_WORD}){{0,3}}"
 #: ``Solheim, Ingrid``, where the comma cannot end a clause.
 _ANY_NAME = rf"(?:{_WORD},[ ])?{_NAME}"
+_TITLE = (
+    r"(?-i:(?:(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Pr|Sir|Dame|Lord|Lady|Rev|Hon|Capt|Sgt"
+    r"|Mmes?|Mlle|Me|Monsieur|Madame|Mademoiselle|Ma[îi]tre"
+    r"|MR|MRS|MS|MISS|MX|DR|PROF|PR|SIR|DAME|LORD|LADY|REV|HON|CAPT|SGT"
+    r"|MMES?|MLLE|ME|MONSIEUR|MADAME|MADEMOISELLE|MA[ÎI]TRE)\.?"
+    r"|MM?\.)[ ]+)"
+)
+_LEADING_TITLE_RE = re.compile(rf"(?:{_TITLE}){{1,2}}")
 _PARTICLES = frozenset("van von der den de del della da di du la le bin al el".split())
 #: Capitalised where names are expected, and not anybody's.
 _ROLES = frozenset(
@@ -177,6 +185,10 @@ class ColumnRule(Rule):
                 if len(cells) == width:
                     for index, kind in columns.items():
                         start, end = cells[index]
+                        if kind in ("name", "maybe"):
+                            leading = _LEADING_TITLE_RE.match(line, start, end)
+                            if leading is not None:
+                                start = leading.end()
                         if self._fits(line[start:end], kind):
                             yield offset + start, offset + end, line[start:end]
                     continue
@@ -220,27 +232,27 @@ RULES: Tuple[Rule, ...] = (
     # ``Ingrid Solheim <is@…>``: anywhere, the address says it is somebody.
     _rule(
         EntityType.PERSON,
-        rf"(?<![\w.'’\-])({_ANY_NAME})[\"']?[ ]<(?!no-?reply|do-?not)(?:[\w.%+\-]+@[\w.\-]+|\[EMAIL_\d{{4,}}\])>",
+        rf"(?<![\w.'’\-])(?:{_TITLE}){{0,2}}({_ANY_NAME})[\"']?[ ]<(?!no-?reply|do-?not)(?:[\w.%+\-]+@[\w.\-]+|\[EMAIL_\d{{4,}}\])>",
         flags=0, needs=("<",), check=_name(1),
     ),
     _rule(
-        EntityType.PERSON, rf"(?<![\w.'’\-])({_NAME})(?=[ \t\r]*(?:[,;]|$))", flags=re.M,
+        EntityType.PERSON, rf"(?<![\w.'’\-])(?:{_TITLE}){{0,2}}({_NAME})(?=[ \t\r]*(?:[,;]|$))", flags=re.M,
         labels=("subject:", "subject :", "sent:", "sent :", "objet:", "objet :", "envoyé", "envoye"), check=_addressee,
     ),
     _rule(
         EntityType.PERSON,
         r"(?<!\w)(?:my[ ]name(?:[ ]is|['’]s)|je[ ]m['’]appelle|mon[ ]nom[ ]est|call[ ]me)[ ]+"
-        rf"({_NAME})(?!\w)",
+        rf"(?:{_TITLE}){{0,2}}({_NAME})(?!\w)",
         labels=("my name", "appelle", "mon nom", "call me"), check=_name(1),
     ),
     _rule(
         EntityType.PERSON,
-        rf"(?<!\w)(?:i[ ]am|i['’]m|je[ ]suis)[ ]+({_NAME})(?=[ ]*(?:[,.!\n(]|$|(?:from|and|et|de|du)[ ]))",
+        rf"(?<!\w)(?:i[ ]am|i['’]m|je[ ]suis)[ ]+(?:{_TITLE}){{0,2}}({_NAME})(?=[ ]*(?:[,.!\n(]|$|(?:from|and|et|de|du)[ ]))",
         labels=("i am", "i'm", "i’m", "je suis"), check=_name(2),
     ),
     _rule(
         EntityType.PERSON,
-        rf"(?<!\w)(?:this[ ]is|ici)[ ]+({_NAME})(?=,?[ ](?:from|calling|speaking|writing|here|à[ ]l))",
+        rf"(?<!\w)(?:this[ ]is|ici)[ ]+(?:{_TITLE}){{0,2}}({_NAME})(?=,?[ ](?:from|calling|speaking|writing|here|à[ ]l))",
         labels=("this is", "ici"), check=_name(2),
     ),
     # A sign-off alone on its line, and a name alone on the next.
@@ -249,7 +261,7 @@ RULES: Tuple[Rule, ...] = (
         r"^[ \t>]*(?:(?:(?:best|kind|warm|with[ ]kind)[ ])?regards|yours[ ](?:sincerely|faithfully|truly)|"
         r"sincerely(?:[ ]yours)?|all[ ]the[ ]best|cordialement|bien[ ](?:à[ ]vous|cordialement)|amicalement|"
         r"respectueusement|(?:best|cheers|thanks|many[ ]thanks|thank[ ]you|merci)(?=[,!]))"
-        rf"[ ]?[,.!]?[ \t\r]*\n(?:[ \t>\r]*\n)?[ \t>\-]*({_NAME})[ \t\r]*(?=\n|\Z)",
+        rf"[ ]?[,.!]?[ \t\r]*\n(?:[ \t>\r]*\n)?[ \t>\-]*(?:{_TITLE}){{0,2}}({_NAME})[ \t\r]*(?=\n|\Z)",
         flags=re.I | re.M,
         labels=("regards", "sincerely", "yours", "best", "cordialement", "bien à vous", "amicalement",
                 "respectueusement", "cheers", "thank", "merci"),

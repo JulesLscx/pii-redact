@@ -183,7 +183,7 @@ RULES: Tuple[Rule, ...] = (
             r"(?<!\w)(?:nom(?:\s+et\s+pr[ée]nom)?|pr[ée]nom|titulaire|"
             r"b[ée]n[ée]ficiaire|destinataire|exp[ée]diteur|sign[ée]|"
             r"[ée]metteur|locataire|patient|[ée]l[èe]ve|contact)"
-            rf"\s*[:\-—]\s*({_NAME_CHAIN})(?!\w)",
+            rf"\s*[:\-—]\s*(?:(?-i:{_TITLES})[ \t]+){{0,2}}({_NAME_CHAIN})(?!\w)",
             re.I,
         ),
         labels=(

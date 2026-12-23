@@ -125,15 +125,20 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
-    const call = await ask({
-      op: "call", tool: event.toolName, args: event.input, session: session(ctx), cwd: ctx.cwd });
-    if (call.decision === "deny") return { block: true, reason: call.reason };
-    if (call.decision === "ask") {
-      if (!ctx.hasUI) tell(ctx, call.reason);
-      else if (!(await ctx.ui.confirm("Send this file?", call.reason)))
-        return { block: true, reason: "The user refused to send this file." };
+    try {
+      const call = await ask({
+        op: "call", tool: event.toolName, args: event.input, session: session(ctx), cwd: ctx.cwd });
+      if (call.decision === "deny") return { block: true, reason: call.reason };
+      if (call.decision === "ask") {
+        if (!ctx.hasUI) tell(ctx, call.reason);
+        else if (!(await ctx.ui.confirm("Send this file?", call.reason)))
+          return { block: true, reason: "The user refused to send this file." };
+      }
+      if (call.changed) Object.assign(event.input, call.args);
+    } catch (error) {
+      tell(ctx, `pii-redact could not check this tool call (${(error as Error).message}), so it was blocked.`);
+      return { block: true, reason: "pii-redact could not check this tool call, so it was blocked." };
     }
-    if (call.changed) Object.assign(event.input, call.args);
   });
 
   // The screen only: the session file and the model keep the tokens.

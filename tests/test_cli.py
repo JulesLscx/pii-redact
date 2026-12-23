@@ -76,6 +76,20 @@ def test_vault_add_rejects_an_unknown_type(tmp_path: Path) -> None:
     assert "unknown entity type" in result.stderr
 
 
+def test_vault_forget_removes_a_token(tmp_path: Path) -> None:
+    added = _run(["vault", "add", "PERSON", "Bertrand Fauchier"], tmp_path)
+    token = added.stdout.strip()
+    assert token.startswith("[PERSON_")
+
+    removed = _run(["vault", "forget", token], tmp_path)
+    assert removed.returncode == 0
+    assert removed.stdout.strip() == "removed"
+
+    again = _run(["vault", "forget", token], tmp_path)
+    assert again.returncode == 0
+    assert again.stdout.strip() == "not found"
+
+
 def test_json_output_shape(tmp_path: Path) -> None:
     result = _run(["redact", "--json"], tmp_path, stdin="mail jean@example.fr")
     payload = json.loads(result.stdout)

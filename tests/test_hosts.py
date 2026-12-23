@@ -139,7 +139,11 @@ def test_agy_without_an_engine(broken) -> None:
     assert MAIL not in json.dumps(ask_agy("PostToolUse", "read_file", {}, result=MAIL))
     assert ask_agy("PreToolUse", "read_file", {"Path": "a"}) == {}
     assert ask_agy("PreToolUse", "search_web", {"query": "x"})["decision"] == "deny"
+    assert ask_agy("PreInvocation", invocationNum=0, lastUserInput=MAIL)["terminationBehavior"] == "terminate"
+    assert ask_agy("PreInvocation", invocationNum=1, lastUserInput=MAIL) == {}
     assert json.loads(antigravity.run("{cut"))["decision"] == "deny"
+    assert json.loads(antigravity.run('{"hookEventName": "PreInvocation", "lastUserInput": "cut'))[
+        "terminationBehavior"] == "terminate"
     assert "overwriteResult" in json.loads(antigravity.run('{"hookEventName": "PostToolUse", "result": "cut'))
 
 

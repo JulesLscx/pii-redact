@@ -197,10 +197,11 @@ def _cmd_vault(args: argparse.Namespace) -> int:
         print(red.learn(entity_type, args.value))
         return 0
     if args.action == "forget":
-        if not args.value:
+        token = args.value or args.type
+        if not token:
             print("usage: piiredact vault forget '[TYPE_0001]'", file=sys.stderr)
             return 2
-        print("removed" if red.vault.forget(args.value) else "not found")
+        print("removed" if red.vault.forget(token) else "not found")
         return 0
     return 2
 

@@ -19,6 +19,11 @@ from ..policy import should_restore_args
 from ..redactor import WITHHELD
 from .calls import DENY_UNCHECKED, judge
 
+_PROMPT_UNCHECKED = (
+    "pii-redact: this message could not be checked for personal data, so it was "
+    "not sent. Run `piiredact doctor` to see why."
+)
+
 
 def run(raw: str) -> str:
     """Answer one hook call. Never raises."""
@@ -27,8 +32,12 @@ def run(raw: str) -> str:
         if not isinstance(event, dict):
             raise ValueError("not an object")
     except (ValueError, RecursionError):
-        finished = re.search(r'"hookEventName"\s*:\s*"PostToolUse"', raw)
-        event = {"hookEventName": "PostToolUse" if finished else "PreToolUse"}
+        if re.search(r'"hookEventName"\s*:\s*"PostToolUse"', raw):
+            event = {"hookEventName": "PostToolUse"}
+        elif re.search(r'"hookEventName"\s*:\s*"PreInvocation"', raw):
+            event = {"hookEventName": "PreInvocation"}
+        else:
+            event = {"hookEventName": "PreToolUse"}
         return json.dumps(_fail_closed(event))
     try:
         answer = handle_event(event)
@@ -90,6 +99,11 @@ def _fail_closed(event: Dict[str, Any]) -> Dict[str, Any]:
     name = event.get("hookEventName")
     if name == "PostToolUse":
         return {"overwriteResult": WITHHELD}
+    if name == "PreInvocation" and not event.get("invocationNum"):
+        return {
+            "injectSteps": [{"errorMessage": {"userMessage": _PROMPT_UNCHECKED}}],
+            "terminationBehavior": "terminate",
+        }
     if name == "PreToolUse" and not should_restore_args(
         str(_call(event).get("name") or ""), args=_call(event).get("args")
     ):

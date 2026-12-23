@@ -193,7 +193,7 @@ RULES: Tuple[Rule, ...] = (
             r"account\s+holder|policy\s+holder|cardholder|beneficiary|"
             r"recipient|sender|customer|client|patient|employee|student|"
             r"signed|attn|contact)\s*[:\-—]\s*"
-            rf"({_NAME_CHAIN})(?!\w)",
+            rf"(?:(?-i:{_TITLES})[ \t]+){{0,2}}({_NAME_CHAIN})(?!\w)",
             re.I,
         ),
         labels=(

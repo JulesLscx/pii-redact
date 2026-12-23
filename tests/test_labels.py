@@ -80,3 +80,22 @@ def test_a_name_is_made_of_capitalised_words_that_say_little_else() -> None:
     assert is_name("Noor") and is_name("Noor van Berg") and is_name("Ingrid Rose")
     for value in ("noor", "Read File", "Senior Developer", "A1 Steel", "One Two Three Four Five"):
         assert not is_name(value), value
+
+
+def test_titles_stay_outside_person_tokens_and_never_poison_the_vault(red) -> None:
+    first = red.redact("From: Ms Maria Lopez <maria.lopez@example.com>", session="s1")
+    assert first.text == "From: Ms [PERSON_0001] <[EMAIL_0001]>"
+    assert red.redact("Did MARIA LOPEZ write again?", session="s1").text == "Did [PERSON_0001] write again?"
+
+    for anchored, kept in (
+        ("From: Mrs Solène Kervadec\r\nSubject: hello\r\n", "Mrs "),
+        ("Patient: Mme Claire Petit", "Mme "),
+        ("Best regards,\nProf Ingrid Solheim", "Prof "),
+        ("name,email\nDr Noor Haddad,n@example.com\n", "Dr "),
+    ):
+        out = red.redact(anchored, session="s1")
+        assert kept in out.text
+        assert red.restore(out.text, session="s1") == anchored
+
+    for harmless in ("Ms called about a project.", "Mme la directrice", "Prof is a short word."):
+        assert red.redact(harmless, session="s2").text == harmless

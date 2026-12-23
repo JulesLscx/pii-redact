@@ -96,6 +96,7 @@ ORDINARY_WORDS: FrozenSet[str] = frozenset(
     moins tres bien mal oui non nom prenom adresse client fichier erreur retour nouveau nouvelle
     janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre
     lundi mardi mercredi jeudi vendredi samedi dimanche van von der den del della des las los
+    mr mrs ms miss mx dr prof pr sir dame lord lady rev hon capt sgt mme mmes mlle me
     """.split()
 ) - NAME_WORDS
 

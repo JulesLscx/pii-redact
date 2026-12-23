@@ -78,7 +78,7 @@ A value that is reformatted, or 60% of which remains, counts as a leak.
 uv run python benchmark/run.py
 ```
 
-We wrote the attacks, so read that score as "these attacks are handled", not as "96% of
+We wrote the attacks, so read that score as "these attacks are handled", not as "97% of
 all leaks". The dataset was frozen before the features were written, and the four failures
 are listed under [Limitations](#limitations).
 
@@ -289,7 +289,6 @@ What still gets out, from the benchmark:
   asked before personal data leaves (Hermes and Codex cannot ask: they let the file go with a
   warning, or refuse in block mode). Not seen: `git push`, a program that picks its files by
   itself, and clients that only use the proxy, which never sees the command run.
-
 - **A name recognised too late.** Written alone in a first message and labelled in a later one,
   it is masked from then on, but the first message stays as the model already read it.
 
