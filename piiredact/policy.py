@@ -139,13 +139,18 @@ def _has_marker(name: str, markers: Iterable[str]) -> bool:
     return any(normalise_tool_name(marker) in runs for marker in markers)
 
 
+def is_command_key(key: Any) -> bool:
+    """True for an argument whose content is going to be executed."""
+    return str(key).lower() in COMMAND_KEYS
+
+
 def commands_in(args: Any) -> str:
     """Everything in *args* that the tool is going to execute, as one string."""
     if not isinstance(args, dict):
         return ""
     found = []
     for key, value in args.items():
-        if str(key).lower() in COMMAND_KEYS:
+        if is_command_key(key):
             if isinstance(value, (list, tuple)):
                 found.append(" ".join(str(item) for item in value))
             elif isinstance(value, str):

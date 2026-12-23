@@ -223,6 +223,9 @@ class Settings:
     local_extra: FrozenSet[str] = frozenset()
     """Tool names to force back to "local" despite matching an egress marker."""
 
+    session_scope: bool = True
+    """Restore a token only in the conversation that was shown it."""
+
     log_counts: bool = False
     """Log per-type hit counts (never values) at INFO."""
 
@@ -384,6 +387,7 @@ def load_settings(
         restore_tool_args=pick_bool(
             "RESTORE_TOOL_ARGS", config.get("restore_tool_args"), True
         ),
+        session_scope=pick_bool("SESSION_SCOPE", config.get("session_scope"), True),
         egress_extra=frozenset(
             _split_list(_env("EGRESS_TOOLS"))
             if (use_env and _env("EGRESS_TOOLS"))

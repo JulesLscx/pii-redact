@@ -22,8 +22,8 @@ from ..checks import (
     checksum,
     grouped,
     labelled,
-    luhn,
     nir_ok,
+    siret_ok,
 )
 from ..rules import Priority, Rule, compile_pattern
 from ..types import EntityType
@@ -78,7 +78,7 @@ RULES: Tuple[Rule, ...] = (
         # SIRET (14 digits, grouped or not). Numeric guards prevent matching a
         # fragment of a 16-digit card number.
         compile_pattern(r"(?<!\d)\d{3}[ ]\d{3}[ ]\d{3}[ ]\d{5}(?!\d)|(?<!\d)\d{14}(?!\d)"),
-        check=any_of(grouped, checksum(luhn), labelled(SIRET_LABEL)),
+        check=any_of(grouped, checksum(siret_ok), labelled(SIRET_LABEL)),
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),

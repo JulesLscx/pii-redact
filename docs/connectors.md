@@ -78,16 +78,32 @@ Core guarantees that make this safe:
 
 ### (c) Restoring local tool arguments
 
-Do not re-implement policy; use `piiredact.policy.should_restore_args()`.
+Do not re-implement policy; one call decides and applies it:
 
-- Local tools: restore args before execution.
-- Egress tools (web/fetch/browser): keep tokens to avoid third-party leakage.
+```python
+from piiredact.payloads import prepare_args
+
+args, changed, egress = prepare_args(get_redactor(), tool_name, args, session)
+```
+
+- Local tools: real values are restored before execution.
+- Calls that leave the machine (web, fetch, browser, any MCP tool not listed in
+  `[tools] local`, shell commands that use the network): tokens stay, and real
+  values the arguments contain are tokenised.
+
+### (d) Several conversations in one process
+
+Pass the host's conversation id everywhere: `redact(text, session=sid)`,
+`restore(text, session=sid)`. A token then restores only where it was shown.
+Without an id, any caller can restore any token.
 
 ## 4. Pitfalls
 
 - **Never postpone restoration on critical inbound paths.**
 - **Use asymmetric fail-safe behavior**:
-  - Outbound (`redact`) error: never let clear text pass.
+  - Outbound (`redact`) error: never let clear text pass. `payloads.withhold()`
+    replaces the content and keeps its shape. Find out what your host does when
+    a callback fails or returns nothing: most of them use the original text.
   - Inbound (`restore`) error: token can remain as inert marker.
 - **Respect `PII_REDACT_BLOCK`** via `settings.block`; do not invent custom
   blocking policy.
@@ -95,7 +111,8 @@ Do not re-implement policy; use `piiredact.policy.should_restore_args()`.
   for identical history.
 - **Do not add rule ordering in adapters**: priorities and overlap resolution
   already exist in the core.
-- **Never log values**: only counters/sizes/timings.
+- **Never log values**: only counters/sizes/timings, and the *type* of an
+  exception, never its message.
 - **Never expose vault reads to the agent**.
 
 ## 5. HTTP server variant
@@ -125,7 +142,8 @@ memory bounds.
 
 - [ ] All outbound paths pass through `redact()`.
 - [ ] All inbound render/execute paths pass through `restore()`.
-- [ ] Egress/local tool policy uses `should_restore_args()`.
+- [ ] Tool arguments go through `prepare_args()`.
+- [ ] The host's conversation id is passed as `session`.
 - [ ] Outbound failures are fail-safe (no clear-text leakage).
 - [ ] `settings.block` is honored.
 - [ ] Output is deterministic for identical history.

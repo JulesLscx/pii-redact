@@ -40,6 +40,19 @@ def nir_ok(digits: str) -> bool:
     return body.isdigit() and digits[13:].isdigit() and 97 - int(body) % 97 == int(digits[13:])
 
 
+def siret_ok(digits: str) -> bool:
+    """Checksum of a French company number — unless it reads as a timestamp.
+
+    One ``20241231235959`` in ten passes the checksum by chance.
+    """
+    if re.fullmatch(
+        r"(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[01]\d|2[0-3])[0-5]\d[0-5]\d",
+        digits,
+    ):
+        return False
+    return luhn(digits)
+
+
 def labelled(pattern: str) -> Check:
     """Keep a match when *pattern* occurs shortly before it on the same line."""
     regex: Pattern[str] = re.compile(pattern, re.I)

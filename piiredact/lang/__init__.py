@@ -2,7 +2,8 @@
 
 A pack is a plain module exposing ``LANG``, ``RULES`` and (optionally)
 ``NER_MODEL``. Adding a language is therefore a single self-contained file with
-no wiring elsewhere — see ``CONTRIBUTING.md``.
+no wiring elsewhere beyond its code in ``BUILTIN_LANGUAGES``; ``en.py`` is the
+example to copy.
 
 Several packs can be active at once (``language = ["en", "fr"]``): their rules
 are concatenated and re-sorted by priority, so "most specific first" holds

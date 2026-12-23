@@ -13,11 +13,20 @@ No real personal data leaves the machine toward an LLM, **without breaking agent
 | I3 | `redact(redact(x)) == redact(x)` (idempotence) | `test_redaction_is_idempotent` |
 | I4 | Same real value → same token, within a run and across processes | `test_same_value_yields_same_token_across_processes` |
 | I5 | No rule pattern ends with `\b` | `audit_patterns()` + `test_no_rule_pattern_ends_with_word_boundary` |
-| I6 | Correlation IDs (`tool_call_id`, ...) and tool schemas are never rewritten | `test_provider_payload_is_redacted_without_touching_ids` |
-| I7 | Cost < 300 ms per tool call on realistic documents | `test_latency.py` |
-| I8 | Egress tools (web search, fetch, browser) never receive real values | `test_egress_tool_keeps_tokens` |
+| I6 | Correlation IDs, tool schemas, signed reasoning blocks and base64 media are never rewritten | `test_provider_payload_is_redacted_without_touching_ids`, `test_signed_and_binary_blocks_are_untouched` |
+| I7 | Cost < 300 ms per tool call on realistic documents, linear on hostile ones | `test_latency.py`, `test_every_rule_is_linear_on_hostile_input` |
+| I8 | A call that leaves the machine never receives real values: tokens stay, real values are tokenised | `test_a_shell_command_that_sends_data_keeps_tokens`, `test_real_values_in_an_outgoing_call_are_tokenised` |
 | I9 | SQLite mapping permissions are `0600` | `test_vault_file_is_owner_only` |
 | I10 | Byte-identical output for identical history (prompt cache preserved) | `test_payload_pass_is_deterministic_across_calls` |
+| I11 | Content that could not be checked is withheld, never sent as it was | `test_hermes_never_falls_back_to_the_raw_text`, `test_the_hook_command_survives_a_broken_configuration` |
+| I12 | A token restores only in the conversation that was shown it | `test_a_token_restores_only_where_it_was_shown` |
+| I13 | Every known value is found, whatever their number and whatever the time budget | `test_every_known_value_is_found_whatever_their_number` |
+| I14 | A value taken from a document cannot run a command when it is restored | `test_a_document_cannot_run_a_command_through_a_token` |
+| I15 | Logs and error messages never quote a value | `test_errors_and_logs_never_quote_the_input` |
+
+I6 has a price: a tool *schema* is sent as written, so a tool whose description
+contains personal data leaks it. Schemas are written by the host, not by the
+user, and rewriting one would invalidate the provider's prompt cache.
 
 ## Architecture
 
@@ -40,11 +49,13 @@ SQLite vault (token → real value) ─ local, 0600, never transmitted
 
 1. **Token pre-reservation** — zones already containing `[TYPE_NNNN]` are frozen. This guarantees idempotence and makes repeated passes safe.
 2. **Deterministic rules** (`rules.py` + `lang/`) — neutral engine with language packs (`lang/fr.py`, `lang/en.py`) and shared universal pack (`lang/common.py`: email, IBAN, cards, IP). `PII_REDACT_LANG` selects active packs; combined rules are priority-sorted for “specific before generic”.
-3. **Literal directory** (`matcher.py`) — all already-known vault values plus user-provided terms. Once detected once, values are redetected everywhere, unanchored.
+3. **Literal directory** (`matcher.py`) — all already-known vault values plus user-provided terms. Once detected once, values are redetected everywhere, unanchored, in any case, accent, spacing or name order. The lookup is a hash, so its cost does not depend on how many values are known.
 4. **In-document rescan** — values discovered during the same pass are searched again in the same text (anchored first mention covers later unanchored mentions).
 5. **spaCy NER** (`ner.py`) — optional, disabled by default, latency-budget bounded.
 
-Layers 1–4 are **fully deterministic**. Layer 5 is never required for correctness.
+The layers run on a *normalised view* of the text (`textview.py`): invisible characters, exotic spaces, full-width digits and split accents are undone for matching only, and offsets are mapped back so the rest of the text stays byte-identical. Ambiguous numbers are settled by a checksum or a nearby label (`checks.py`).
+
+Layers 1–4 are **fully deterministic** and always run. Layer 5 is never required for correctness.
 
 ### Token assignment
 
@@ -60,11 +71,14 @@ Layers 1–4 are **fully deterministic**. Layer 5 is never required for correctn
 
 - **Default `balanced` profile**: direct identifiers are always pseudonymized; amounts/dates only in `strict`, preserving core model reasoning.
 - **No agent-facing vault read tool**: prevents trivial exfiltration.
-- **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage.
+- **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage. Shell commands are judged one by one: `grep` gets real values, `curl` does not, and a command is judged again once its values are visible.
+- **MCP tools keep tokens unless listed in `[tools] local`**: an MCP server is third-party code and its name does not say where the data goes. The safe default costs one line of configuration for each server you trust (`mcp__notes__*`).
+- **Sessions**: hosts pass a conversation id, and a token shown in one conversation is inert in another. `session_scope = false` turns this off.
 - **Intentional over-detection**: false positives are acceptable because restoration is exact; false negatives are leaks.
 
 ## Known limitations
 
 - Never-seen bare proper names without title/field anchors are not caught by deterministic layers.
-- In Claude Code, `UserPromptSubmit` cannot rewrite user-typed prompt text.
+- In Claude Code, a hook cannot rewrite the user's prompt nor the error text of a *failed* tool. Both are reported to the user; block mode refuses the prompt and ends the turn.
+- The policy reads commands, it does not run them: a script that hides its network access (`python3 upload.py`) is taken for a local one, and an agent that writes real values to a file can then upload that file.
 - Cost scales linearly with size (~0.8 ms/KB); `PII_REDACT_MAX_BYTES` bounds worst-case processing by truncation with explicit model note.

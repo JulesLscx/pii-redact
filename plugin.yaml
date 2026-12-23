@@ -2,14 +2,15 @@ name: pii-redact
 version: "0.1.0"
 description: >-
   Pseudonymizes personal data before any LLM send and restores it locally on the
-  way back. Detection is 100% deterministic by default (French rules for IBAN,
-  NIR, SIRET, card numbers, phone, email, address, postal code, license plate,
-  and title/field-anchored names), completed by a persistent literal directory:
+  way back. Detection is 100% deterministic by default (IBAN, card numbers,
+  national and tax ids, phone, email, address, postal code, license plate, and
+  title/field-anchored names, with French and English packs), completed by a persistent literal directory:
   any known value is redetected everywhere, permanently. Optional spaCy NER
   (PII_REDACT_NER=1). The token -> real-value mapping stays in local SQLite with
   0600 permissions and is never transmitted. Four hook points are covered:
-  outbound tool results and provider payload, inbound local tool arguments, and
-  final model output, so agent capabilities remain intact on real data.
+  outbound tool results and provider payload, tool arguments (real values for
+  local tools, tokens for anything that leaves the machine), and final model
+  output, so agent capabilities remain intact on real data.
 author: "Jules Lascoux"
 kind: standalone
 # `provides_hooks` is the key Hermes' manifest parser actually reads

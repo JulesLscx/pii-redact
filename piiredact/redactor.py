@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .cache import LruCache
 from .config import Settings, load_settings
@@ -64,6 +65,17 @@ WITHHELD = "[pii-redact] Content withheld: it could not be checked for personal 
 #: Extra characters scanned past the size limit, so that a value sitting on the
 #: cut is recognised as a whole instead of being sent as an unrecognisable half.
 _CUT_MARGIN = 512
+
+#: Where tool results carry the bytes of an image, a sound or a PDF. Scanning
+#: them finds nothing and masking a stretch of them destroys the file.
+_BLOB_KEYS = frozenset({"data", "base64"})
+_MIME_KEYS = ("type", "media_type", "mime_type", "mimeType", "mediaType")
+_BINARY_MIME_RE = re.compile(r"(?:image|audio|video)/|application/(?:pdf|octet-stream)")
+
+
+def _is_binary(node: Dict[Any, Any]) -> bool:
+    return any(_BINARY_MIME_RE.match(str(node.get(key, ""))) for key in _MIME_KEYS)
+
 
 #: Integers shorter than this cannot be an account, card or national number.
 _MIN_NUMBER_DIGITS = 9
@@ -177,20 +189,30 @@ class Redactor:
             elapsed_ms=elapsed,
         )
 
-    def restore(self, text: str, session: Optional[str] = None) -> str:
+    def restore(
+        self,
+        text: str,
+        session: Optional[str] = None,
+        accept: Optional[Callable[[str], bool]] = None,
+    ) -> str:
         """Put the real values back. Unknown tokens are left untouched.
 
         This is the half that preserves functionality: the model reasons over
         tokens, and the user — or the tool about to run — receives real data.
         A token this *session* was never shown restores to itself, exactly like
-        an unknown one, so a guessed or injected token reveals nothing.
+        an unknown one, so a guessed or injected token reveals nothing. *accept*
+        may refuse individual values, which then stay tokens as well.
         """
         if not text or not self.settings.enabled:
             return text
+        if not self.settings.session_scope:
+            session = None
 
         def _value(token: str) -> Optional[str]:
             value = self.vault.value_for(token)
             if value is None or not self.vault.may_restore(session, token):
+                return None
+            if accept is not None and not accept(value):
                 return None
             return value
 
@@ -226,6 +248,9 @@ class Redactor:
             out: Dict[Any, Any] = {}
             count = 0
             for key, value in obj.items():
+                if key in _BLOB_KEYS and _is_binary(obj):
+                    out[key] = value
+                    continue
                 new_key = key
                 if isinstance(key, str):
                     result = self.redact(key, deadline_ms=deadline_ms, session=session)
@@ -280,18 +305,23 @@ class Redactor:
         result = self.redact(payload, deadline_ms=deadline_ms, session=session)
         return result.text, len(result.spans) + int(result.truncated)
 
-    def restore_obj(self, obj: Any, session: Optional[str] = None) -> Any:
+    def restore_obj(
+        self,
+        obj: Any,
+        session: Optional[str] = None,
+        accept: Optional[Callable[[str], bool]] = None,
+    ) -> Any:
         """Recursively restore tokens inside a JSON-like structure."""
         if isinstance(obj, str):
-            return self.restore(obj, session)
+            return self.restore(obj, session, accept)
         if isinstance(obj, dict):
             return {
-                self.restore(key, session) if isinstance(key, str) else key:
-                self.restore_obj(value, session)
+                self.restore(key, session, accept) if isinstance(key, str) else key:
+                self.restore_obj(value, session, accept)
                 for key, value in obj.items()
             }
         if isinstance(obj, list):
-            return [self.restore_obj(value, session) for value in obj]
+            return [self.restore_obj(value, session, accept) for value in obj]
         return obj
 
     def learn(self, entity_type: str, value: str) -> str:

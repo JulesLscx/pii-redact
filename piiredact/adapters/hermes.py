@@ -18,11 +18,11 @@ on the user's screen; only the span between "leaving the machine" and "coming
 back" is tokenised. That is what lets the user still ask "what is the billing
 address?" and get a real answer from a model that never saw it.
 
-Every callback is fail-safe in the direction that matters: an unexpected error
-in the *outbound* path (redaction) is re-raised into a hard failure only in
-block mode — otherwise the result is dropped rather than passed through raw.
-Errors in the *inbound* path (restoration) degrade to "the token stays", which
-is inert.
+Every callback is fail-safe in the direction that matters, a broken configuration
+included. Content that could not be checked on its way *out* is replaced by a
+notice; a value that could not be restored on its way *in* stays a token, which
+is inert. Returning ``None`` would tell Hermes to use the original, so no outbound
+error path does.
 """
 
 from __future__ import annotations
@@ -35,9 +35,16 @@ from typing import Any, Dict, List, Optional
 
 from .. import get_redactor, reset_redactor
 from ..config import Settings, default_data_dir, load_settings
-from ..payloads import contains_token, redact_request, restore_args
+from ..payloads import (
+    contains_token,
+    prepare_args,
+    redact_egress_args,
+    redact_request,
+    withhold,
+    withhold_request,
+)
 from ..policy import should_restore_args
-from ..redactor import Redactor
+from ..redactor import WITHHELD, Redactor
 
 logger = logging.getLogger(__name__)
 
@@ -110,33 +117,31 @@ def on_transform_tool_result(
     tool_name: str = "",
     args: Any = None,
     result: Any = None,
+    session_id: str = "",
     **_: Any,
 ) -> Optional[str]:
     """Redact a tool result before it re-enters the conversation."""
-    red = redactor()
-    settings = red.settings
-    if not settings.enabled or not settings.guard_tool_results:
-        return None
-    if not isinstance(result, str) or not result:
+    if not isinstance(result, (str, dict, list)) or not result:
         return None
     try:
-        redacted, count = red.redact_payload(result)
+        red = redactor()
+        settings = red.settings
+        if not settings.enabled or not settings.guard_tool_results:
+            return None
+        redacted, count = red.redact_obj(result, session=session_id or None)
     except Exception as exc:
-        logger.warning("pii-redact: tool-result pass failed for %s: %s", tool_name, exc)
-        if settings.block:
-            return json.dumps(
-                {"error": f"{_BLOCK_PREFIX}: redaction of the tool result failed."},
-                ensure_ascii=False,
-            )
-        return None
+        logger.warning("pii-redact: result of %s withheld: %s", tool_name, type(exc).__name__)
+        return json.dumps({"error": WITHHELD}, ensure_ascii=False)
     if count == 0:
         return None
     if settings.log_counts:
         logger.info("pii-redact: %s result — %d value(s) tokenised", tool_name, count)
-    return redacted
+    return redacted if isinstance(redacted, str) else json.dumps(redacted, ensure_ascii=False)
 
 
-def on_llm_request(request: Any = None, **_: Any) -> Optional[Dict[str, Any]]:
+def on_llm_request(
+    request: Any = None, session_id: str = "", **_: Any
+) -> Optional[Dict[str, Any]]:
     """Final pass over the provider payload. Returns ``{"request": ...}``.
 
     Deterministic by construction: the same history yields the same tokens and
@@ -144,17 +149,17 @@ def on_llm_request(request: Any = None, **_: Any) -> Optional[Dict[str, Any]]:
     content-hash cache in the core is what keeps this pass cheap even though it
     runs on the whole conversation before every single API call.
     """
-    red = redactor()
-    settings = red.settings
-    if not settings.enabled or not settings.guard_payload:
-        return None
     if not isinstance(request, dict):
         return None
     try:
-        new_request, count = redact_request(red, request)
+        red = redactor()
+        settings = red.settings
+        if not settings.enabled or not settings.guard_payload:
+            return None
+        new_request, count = redact_request(red, request, session_id or None)
     except Exception as exc:
-        logger.warning("pii-redact: payload pass failed: %s", exc)
-        return None
+        logger.warning("pii-redact: payload withheld: %s", type(exc).__name__)
+        return {"request": withhold_request(request), "source": "pii-redact"}
     if count == 0:
         return None
     if settings.log_counts:
@@ -170,41 +175,42 @@ def on_llm_request(request: Any = None, **_: Any) -> Optional[Dict[str, Any]]:
 def on_tool_request(
     tool_name: str = "",
     args: Any = None,
+    session_id: str = "",
     **_: Any,
 ) -> Optional[Dict[str, Any]]:
-    """De-pseudonymise arguments for local tools. Returns ``{"args": ...}``.
+    """Set the arguments a tool really runs with. Returns ``{"args": ...}``.
 
-    Egress tools are deliberately left on tokens (see :mod:`piiredact.policy`):
-    restoring there would trade a leak to the model for a leak to a third
-    party, which is not an improvement.
+    Local tools get real values. Calls that leave the machine keep their tokens
+    (see :mod:`piiredact.policy`), and a real value found in one is tokenised:
+    restoring there would trade a leak to the model for a leak to a third party.
     """
-    red = redactor()
-    settings = red.settings
-    if not settings.enabled or not settings.restore_tool_args:
-        return None
     if not isinstance(args, dict) or not args:
         return None
-    if not should_restore_args(tool_name, settings.egress_extra, settings.local_extra):
-        return None
     try:
-        new_args, changed = restore_args(red, args)
+        red = redactor()
+        if not red.settings.enabled:
+            return None
+        new_args, changed, _egress = prepare_args(red, tool_name, args, session_id or None)
     except Exception as exc:
-        logger.warning("pii-redact: arg restore failed for %s: %s", tool_name, exc)
-        return None
+        logger.warning("pii-redact: arguments of %s unchecked: %s", tool_name, type(exc).__name__)
+        if should_restore_args(tool_name, args=args):
+            return None   # a local tool runs on tokens, which are inert
+        return {"args": withhold(args, data=True), "source": "pii-redact"}
     if not changed:
         return None
     return {"args": new_args, "source": "pii-redact"}
 
 
-def on_transform_llm_output(response_text: str = "", **_: Any) -> Optional[str]:
+def on_transform_llm_output(
+    response_text: str = "", session_id: str = "", **_: Any
+) -> Optional[str]:
     """Restore tokens in the final answer so the user reads real values."""
-    red = redactor()
-    if not red.settings.enabled or not response_text:
+    if not response_text:
         return None
     try:
-        restored = red.restore(response_text)
+        restored = redactor().restore(response_text, session_id or None)
     except Exception as exc:
-        logger.warning("pii-redact: output restore failed: %s", exc)
+        logger.warning("pii-redact: output restore failed: %s", type(exc).__name__)
         return None
     return restored if restored != response_text else None
 
@@ -226,19 +232,22 @@ def on_pre_tool_call(
     refused with an explanation the model can act on, rather than being
     silently rewritten.
     """
-    red = redactor()
-    settings = red.settings
-    if not settings.enabled or not settings.block:
-        return None
-    if should_restore_args(tool_name, settings.egress_extra, settings.local_extra):
-        return None  # local tool: nothing leaves the machine
     if not isinstance(args, dict) or not args:
         return None
     try:
-        _, count = red.redact_obj(args)
+        red = redactor()
+        settings = red.settings
+        if not settings.enabled or not settings.block:
+            return None
+        if should_restore_args(
+            tool_name, settings.egress_extra, settings.local_extra, args=args
+        ):
+            return None  # local tool: nothing leaves the machine
+        _, count = redact_egress_args(red, args)
         risky = count > 0 or contains_token(red, args)
     except Exception as exc:
-        logger.warning("pii-redact: block-mode scan failed for %s: %s", tool_name, exc)
+        # on_tool_request withholds the arguments of the same call.
+        logger.warning("pii-redact: scan failed for %s: %s", tool_name, type(exc).__name__)
         return None
     if not risky:
         return None
@@ -266,7 +275,7 @@ def on_session_start(**_: Any) -> None:
         if red.settings.use_ner:
             red.ner.prewarm()
     except Exception as exc:
-        logger.debug("pii-redact: warm-up skipped: %s", exc)
+        logger.warning("pii-redact: warm-up failed: %s", type(exc).__name__)
 
 
 def on_session_reset(**_: Any) -> None:
@@ -288,7 +297,16 @@ def register(ctx: Any) -> None:
     ctx.register_middleware("llm_request", on_llm_request)
     ctx.register_middleware("tool_request", on_tool_request)
 
-    settings = _resolve_settings()
+    try:
+        settings = _resolve_settings()
+    except Exception as exc:
+        # Stay registered: every seam above withholds what it cannot check,
+        # whereas a plugin that fails to load protects nothing.
+        logger.error(
+            "pii-redact: invalid configuration (%s); content is withheld until it is "
+            "fixed. Run `piiredact doctor`.", type(exc).__name__,
+        )
+        return
     logger.info(
         "pii-redact active — lang=%s profile=%s types=%d ner=%s block=%s db=%s",
         ",".join(settings.languages),

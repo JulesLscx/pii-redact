@@ -325,17 +325,14 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _cmd_hook(args: argparse.Namespace) -> int:
-    from .adapters.claude_code import handle_event
+    from .adapters.claude_code import run
 
-    payload = sys.stdin.read()
-    try:
-        event = json.loads(payload) if payload.strip() else {}
-    except ValueError:
-        json.dump({"systemMessage": "pii-redact: invalid hook payload"}, sys.stdout)
-        return 0
-    json.dump(handle_event(event), sys.stdout, ensure_ascii=False)
-    sys.stdout.write("\n")
-    return 0
+    answer, code = run(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    if code:
+        print("pii-redact: unreadable hook event, refused", file=sys.stderr)
+    else:
+        sys.stdout.write(answer + "\n")
+    return code
 
 
 _SAMPLE = (

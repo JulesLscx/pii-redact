@@ -124,7 +124,7 @@ class NerBackend:
         try:
             doc = nlp(text)
         except Exception as exc:
-            logger.debug("pii-redact: NER pass failed: %s", exc)
+            logger.debug("pii-redact: NER pass failed: %s", type(exc).__name__)
             return []
         found: List[Span] = []
         for ent in doc.ents:

@@ -11,16 +11,23 @@ Request::
     {"op": "redact_args", "tool": "web_search", "args": {...}}
     {"op": "restore_args", "tool": "write_file", "args": {...}}
     {"op": "learn", "type": "PERSON", "value": "Amélie"}
+    {"op": "redact_request", "request": {"messages": [...]}}
     {"op": "status"}
+
+Add ``"session": "<conversation id>"`` to any request to limit what can be
+restored to the values that conversation was shown.
 
 Response::
 
     {"ok": true, "text": "IBAN [IBAN_0001]", "counts": {"IBAN": 1}, "ms": 1.2}
-    {"ok": false, "error": "unknown op: frobnicate"}
+    {"ok": false, "error": "unknown op"}
 
 Keeping one process warm amortises interpreter startup and keeps the vault,
 the compiled rules and the gazetteer in memory — which is the difference
-between a ~1 ms call and a ~100 ms one.
+between a ~1 ms call and a ~50 ms one.
+
+An error answer names the kind of error and nothing else: exception messages can
+quote the input. A host must treat ``"ok": false`` as "do not send".
 """
 
 from __future__ import annotations
@@ -31,18 +38,18 @@ import time
 from typing import Any, Dict, IO, Optional
 
 from .. import get_redactor
-from ..payloads import restore_args as _restore_args
-from ..policy import should_restore_args
+from ..payloads import prepare_args, redact_request
 
 
 def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
     """Execute one request object and return the response object."""
     op = str(request.get("op") or "").strip().lower()
     red = get_redactor()
+    session = str(request.get("session") or "") or None
     started = time.perf_counter()
 
     if op == "redact":
-        result = red.redact(str(request.get("text") or ""))
+        result = red.redact(str(request.get("text") or ""), session=session)
         return {
             "ok": True,
             "text": result.text,
@@ -52,26 +59,25 @@ def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     if op == "restore":
-        text = red.restore(str(request.get("text") or ""))
+        text = red.restore(str(request.get("text") or ""), session)
         return {"ok": True, "text": text, "ms": _ms(started)}
 
     if op == "redact_args":
-        new_args, count = red.redact_obj(request.get("args") or {})
+        new_args, count = red.redact_obj(request.get("args") or {}, session=session)
         return {"ok": True, "args": new_args, "count": count, "ms": _ms(started)}
 
+    if op == "redact_request":
+        new_request, count = redact_request(red, request.get("request") or {}, session)
+        return {"ok": True, "request": new_request, "count": count, "ms": _ms(started)}
+
     if op == "restore_args":
-        tool = str(request.get("tool") or "")
-        settings = red.settings
-        if not should_restore_args(tool, settings.egress_extra, settings.local_extra):
-            return {
-                "ok": True,
-                "args": request.get("args") or {},
-                "changed": False,
-                "reason": "egress tool — arguments intentionally left tokenised",
-                "ms": _ms(started),
-            }
-        new_args, changed = _restore_args(red, request.get("args") or {})
-        return {"ok": True, "args": new_args, "changed": changed, "ms": _ms(started)}
+        new_args, changed, egress = prepare_args(
+            red, str(request.get("tool") or ""), request.get("args") or {}, session
+        )
+        response = {"ok": True, "args": new_args, "changed": changed, "ms": _ms(started)}
+        if egress:
+            response["reason"] = "egress tool — arguments intentionally left tokenised"
+        return response
 
     if op == "learn":
         token = red.learn(
@@ -91,7 +97,7 @@ def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
             "ms": _ms(started),
         }
 
-    return {"ok": False, "error": f"unknown op: {op or '(missing)'}"}
+    return {"ok": False, "error": "unknown op"}
 
 
 def _ms(started: float) -> float:
@@ -108,12 +114,14 @@ def serve(stream_in: Optional[IO[str]] = None, stream_out: Optional[IO[str]] = N
             continue
         try:
             request = json.loads(line)
-        except ValueError as exc:
-            response: Dict[str, Any] = {"ok": False, "error": f"invalid JSON: {exc}"}
+        except json.JSONDecodeError as exc:
+            response: Dict[str, Any] = {"ok": False, "error": f"invalid JSON at column {exc.colno}"}
+        except RecursionError:
+            response = {"ok": False, "error": "RecursionError"}
         else:
             try:
                 response = handle_request(request)
             except Exception as exc:  # never let one bad request kill the server
-                response = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+                response = {"ok": False, "error": type(exc).__name__}
         sink.write(json.dumps(response, ensure_ascii=False) + "\n")
         sink.flush()

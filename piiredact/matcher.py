@@ -79,11 +79,17 @@ def _rank(entry: _Entry) -> Tuple[int, int, bool, str, Tuple[str, ...]]:
 
 
 class LiteralMatcher:
-    """First-word index over known values."""
+    """Hash index over the word sequences of known values.
+
+    ``_entries`` maps a whole sequence to its values, and ``_lengths`` says which
+    sequence lengths exist for a first word. A thousand people who share a
+    surname therefore cost one lookup, not a thousand comparisons.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._heads: Dict[str, Tuple[_Entry, ...]] = {}
+        self._entries: Dict[Tuple[str, ...], Tuple[_Entry, ...]] = {}
+        self._lengths: Dict[str, Tuple[int, ...]] = {}   # longest first
         self._parts: Set[str] = set()   # words belonging to a multi-word name
         self._size = 0
 
@@ -91,7 +97,8 @@ class LiteralMatcher:
 
     def clear(self) -> None:
         with self._lock:
-            self._heads = {}
+            self._entries = {}
+            self._lengths = {}
             self._parts = set()
             self._size = 0
 
@@ -132,35 +139,50 @@ class LiteralMatcher:
                     self._insert(_Entry(entity_type, (word,), capitalised=True))
 
     def _insert(self, entry: _Entry) -> None:
-        current = self._heads.get(entry.words[0], ())
-        if entry not in current:
-            self._heads[entry.words[0]] = tuple(sorted((*current, entry), key=_rank))
+        current = self._entries.get(entry.words, ())
+        if entry in current:
+            return
+        self._entries[entry.words] = tuple(sorted((*current, entry), key=_rank))
+        lengths = self._lengths.get(entry.words[0], ())
+        if len(entry.words) not in lengths:
+            self._lengths[entry.words[0]] = tuple(
+                sorted((*lengths, len(entry.words)), reverse=True)
+            )
 
     # -- matching ------------------------------------------------------------
 
     def spans(self, text: str, claimed: ClaimSet, wanted: FrozenSet[str]) -> List[Span]:
         """Return literal hits that do not intersect an already-claimed span."""
-        heads = self._heads
+        heads = self._lengths
         if not heads:
             return []
         folded = fold(text)
         if heads.keys().isdisjoint(_WORD_RE.findall(folded)):
             return []
-        words = [(m.group(), m.start(), m.end()) for m in _WORD_RE.finditer(folded)]
+        matches = [(m.group(), m.start(), m.end()) for m in _WORD_RE.finditer(folded)]
+        words = [match[0] for match in matches]
         found: List[Span] = []
-        for index, (word, start, _end) in enumerate(words):
-            for entry in heads.get(word, ()):
-                if entry.entity_type not in wanted:
-                    continue
-                span = self._match(entry, text, folded, words, index)
-                if span is None or claimed.overlaps(*span):
-                    continue
-                found.append(
-                    Span(span[0], span[1], entry.entity_type, text[span[0]:span[1]], "vault")
+        for index, word in enumerate(words):
+            for size in heads.get(word, ()):
+                hit = self._first(
+                    tuple(words[index:index + size]), text, folded, matches, index,
+                    claimed, wanted,
                 )
-                claimed.add(*span)
-                break
+                if hit is not None:
+                    found.append(hit)
+                    claimed.add(hit.start, hit.end)
+                    break
         return found
+
+    def _first(self, key, text, folded, matches, index, claimed, wanted):
+        for entry in self._entries.get(key, ()):
+            if entry.entity_type not in wanted:
+                continue
+            span = self._match(entry, text, folded, matches, index)
+            if span is not None and not claimed.overlaps(*span):
+                start, end = span
+                return Span(start, end, entry.entity_type, text[start:end], "vault")
+        return None
 
     def _match(self, entry, text, folded, words, index):
         start = words[index][1]
@@ -176,11 +198,7 @@ class LiteralMatcher:
                 return None
             return start, end
         size = len(entry.words)
-        if index + size > len(words):
-            return None
         for offset in range(1, size):
-            if words[index + offset][0] != entry.words[offset]:
-                return None
             gap = folded[words[index + offset - 1][2]:words[index + offset][1]]
             if not _GAP_RE.fullmatch(gap):
                 return None

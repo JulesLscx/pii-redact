@@ -3,7 +3,7 @@
 **PII redaction & pseudonymization for LLM agents** — mask sensitive/SPI data (emails, IBAN, SIRET, addresses, IDs) before they ever reach a language model, and restore the real values after. A deterministic, local, dependency-free privacy guard for Hermes, Claude Code, OpenCode, Codex and any script.
 
 <p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/python-3.9%2B-3776ab">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab">
   <img alt="License" src="https://img.shields.io/github/license/JulesLscx/pii-redact">
   <img alt="Topics" src="https://img.shields.io/github/stars/JulesLscx/pii-redact?style=social">
   <img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen">
@@ -147,9 +147,10 @@ Everything is environment-driven (in `~/.hermes/.env` for Hermes).
 | `PII_REDACT_BUDGET_MS` | `300` | Latency budget per call |
 | `PII_REDACT_MAX_BYTES` | `4194304` | Content is truncated above this size (never sent in clear text) |
 | `PII_REDACT_EGRESS_TOOLS` | — | Extra tools treated as third-party egress |
-| `PII_REDACT_LOCAL_TOOLS` | — | Tools forced to local mode |
+| `PII_REDACT_LOCAL_TOOLS` | — | Tools trusted with real values. MCP tools keep tokens unless listed here (`mcp__notes__*`) |
 | `PII_REDACT_GUARD_PAYLOAD` | `1` | Final pass on provider payload |
 | `PII_REDACT_RESTORE_TOOL_ARGS` | `1` | Restore local tool arguments |
+| `PII_REDACT_SESSION_SCOPE` | `1` | Restore a token only in the conversation that was shown it |
 | `PII_REDACT_LOG_COUNTS` | `0` | Log per-type counters (never values) |
 
 ### Profiles
@@ -186,7 +187,7 @@ spaCy pass costs 30–150 ms per document, so it is disabled by default. Model l
 ## Development
 
 ```bash
-python3 -m pytest                 # 141 tests
+uv run pytest                     # or scripts/test.sh, in parallel
 python3 -m piiredact doctor       # invariants (including pattern audit)
 ```
 

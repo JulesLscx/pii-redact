@@ -27,11 +27,20 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from .policy import is_command_key, should_restore_args
 from .redactor import WITHHELD
 
 logger = logging.getLogger(__name__)
 
-_REMOTE_RE = re.compile(r"(?<![\w-])(?:ssh|scp|sftp|rsync|git)(?![\w-])")
+#: ``user@host`` where a remote program expects an address: the destination of
+#: ssh/sftp, and ``user@host:path`` for the programs that copy. Anything else
+#: that looks like an e-mail in the same command is content.
+_ADDRESS = r"[\w.+\-]+@[\w.\-]+"
+_REMOTE_RE = re.compile(
+    rf"(?<![\w\-/.])(?:ssh|sftp)(?:\s+-\w+(?:\s+[^\s@\-][^\s@]*)?)*\s+({_ADDRESS})(?=[\s:]|$)"
+    rf"|(?<![\w\-/.])(?:scp|rsync|git)\s[^|;&\n]*"
+)
+_COPY_ADDRESS_RE = re.compile(rf"(?<=\s){_ADDRESS}(?=:)")
 
 #: Top-level request keys that are configuration, not conversation.
 FROZEN_KEYS = frozenset(
@@ -97,20 +106,38 @@ _DATA_KEYS = frozenset({"input", "args", "arguments", "response", "structuredCon
 _CALL_TYPES = frozenset({"tool_use", "server_tool_use", "mcp_tool_use"})
 
 
-def withhold(value: Any) -> Any:
-    """Same shape as *value*, with every piece of content replaced by a notice."""
+def withhold(value: Any, data: bool = False) -> Any:
+    """Same shape as *value*, with every piece of content replaced by a notice.
+
+    With ``data=True`` nothing but a block's ``type`` is trusted to be protocol:
+    the ``name`` in a tool's output is as likely a person's as a function's.
+    """
+    kept = ("type",) if data else PROTOCOL_KEYS
     if isinstance(value, str):
         return WITHHELD
     if isinstance(value, dict):
-        return {
-            key: item if key in PROTOCOL_KEYS and isinstance(item, str) else withhold(item)
-            for key, item in value.items()
-        }
+        out: Dict[Any, Any] = {}
+        for index, (key, item) in enumerate(value.items()):
+            if data and isinstance(key, str) and not key.isidentifier():
+                key = f"withheld_{index}"   # a key can be a value too
+            if key in kept and isinstance(item, str) and len(item) < 64:
+                out[key] = item
+            else:
+                out[key] = withhold(item, data)
+        return out
     if isinstance(value, (list, tuple)):
-        return [withhold(item) for item in value]
+        return [withhold(item, data) for item in value]
     if isinstance(value, bool) or value is None:
         return value
     return 0
+
+
+def withhold_request(request: Dict[str, Any]) -> Dict[str, Any]:
+    """A provider request with its configuration intact and no conversation."""
+    return {
+        key: value if key in FROZEN_KEYS else withhold(value)
+        for key, value in request.items()
+    }
 
 
 def redact_request(
@@ -168,7 +195,7 @@ class _Walker:
         except Exception as exc:
             logger.warning("pii-redact: field withheld: %s", type(exc).__name__)
             self.count += 1
-            return withhold(value)
+            return withhold(value, data=True)
         self.count += count
         return new_value
 
@@ -184,10 +211,25 @@ def restore_args(redactor: Any, args: Any, session: Optional[str] = None) -> Tup
     """De-pseudonymise tool arguments. Returns ``(new_args, changed)``.
 
     Every field is eligible: only an exact token is ever replaced, and no
-    correlation id looks like one.
+    correlation id looks like one. Inside a command or a script, a value that a
+    shell would interpret stays a token: the value comes from a document, and a
+    document must not get to run ``$(...)`` through the agent.
     """
-    restored = redactor.restore_obj(args, session)
+    if not isinstance(args, dict):
+        restored = redactor.restore_obj(args, session)
+    else:
+        restored = {}
+        for key, value in args.items():
+            safe_only = _shell_inert if is_command_key(key) else None
+            restored[key] = redactor.restore_obj(value, session, accept=safe_only)
     return restored, restored != args
+
+
+_SHELL_ACTIVE_RE = re.compile(r"[`$\\;&|<>\"\n\r]")
+
+
+def _shell_inert(value: str) -> bool:
+    return _SHELL_ACTIVE_RE.search(value) is None
 
 
 def redact_egress_args(
@@ -195,18 +237,75 @@ def redact_egress_args(
 ) -> Tuple[Any, int]:
     """Tokenise the arguments of a call that leaves the machine.
 
-    Shell commands keep the e-mail-shaped ``user@host`` that ssh, git and rsync
-    use as an address, because rewriting it can only break the command.
+    The one exception is the ``user@host`` that ssh, scp, rsync and git take as
+    an address: rewriting it can only break the command. Everything else in the
+    same command is checked.
     """
-    from .policy import commands_in
-
-    if commands_in(args) and _REMOTE_RE.search(commands_in(args)):
-        return args, 0
     try:
-        return redactor.redact_obj(args, session=session)
+        if not isinstance(args, dict):
+            return redactor.redact_obj(args, session=session)
+        out: Dict[Any, Any] = {}
+        count = 0
+        for key, value in args.items():
+            if is_command_key(key) and isinstance(value, str):
+                out[key], n = _redact_command(redactor, value, session)
+            else:
+                pair, n = redactor.redact_obj({key: value}, session=session)
+                out.update(pair)
+            count += n
+        return out, count
     except Exception as exc:
         logger.warning("pii-redact: arguments withheld: %s", type(exc).__name__)
-        return withhold(args), 1
+        return withhold(args, data=True), 1
+
+
+def _redact_command(redactor: Any, command: str, session: Optional[str]) -> Tuple[str, int]:
+    spared: List[str] = []
+
+    def hide(match: "re.Match[str]") -> str:
+        if match.group(1) is None:   # scp/rsync/git: every ``user@host:path``
+            return _COPY_ADDRESS_RE.sub(_hide_one, match.group())
+        return match.group()[: match.start(1) - match.start()] + _mark(match.group(1))
+
+    def _hide_one(match: "re.Match[str]") -> str:
+        return _mark(match.group())
+
+    def _mark(address: str) -> str:
+        spared.append(address)
+        # Private-use characters: no rule and no known value can match them.
+        return f"\ue000{chr(0xE100 + len(spared) - 1)}\ue001"
+
+    hidden = command
+    if "@" in command and not re.search("[\ue000-\uf8ff]", command):
+        hidden = _REMOTE_RE.sub(hide, command)
+    result = redactor.redact(hidden, session=session)
+    text = result.text
+    for index, address in enumerate(spared):
+        text = text.replace(f"\ue000{chr(0xE100 + index)}\ue001", address)
+    return text, len(result.spans) + int(result.truncated)
+
+
+def prepare_args(
+    redactor: Any, tool: str, args: Any, session: Optional[str] = None
+) -> Tuple[Any, bool, bool]:
+    """What *tool* should really be called with: ``(args, changed, egress)``.
+
+    The single decision every adapter shares. Local tools get real values;
+    calls that leave the machine keep their tokens, and any real value that is
+    in there anyway is tokenised.
+    """
+    settings = redactor.settings
+    scope = (settings.egress_extra, settings.local_extra)
+    if should_restore_args(tool, *scope, args=args):
+        if not settings.restore_tool_args:
+            return args, False, False
+        restored, changed = restore_args(redactor, args, session)
+        # Judge the command again now that its values are visible: a token may
+        # have been hiding a URL.
+        if not changed or should_restore_args(tool, *scope, args=restored):
+            return restored, changed, False
+    safe, count = redact_egress_args(redactor, args, session)
+    return safe, count > 0, True
 
 
 def contains_token(redactor: Any, value: Any) -> bool:
@@ -219,7 +318,7 @@ def contains_token(redactor: Any, value: Any) -> bool:
             for match in TOKEN_RE.finditer(value)
         )
     if isinstance(value, dict):
-        return any(contains_token(redactor, item) for item in value.values())
+        return any(contains_token(redactor, item) for item in (*value, *value.values()))
     if isinstance(value, list):
         return any(contains_token(redactor, item) for item in value)
     return False
