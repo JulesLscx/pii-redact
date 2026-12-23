@@ -107,10 +107,9 @@ def test_type_selection_is_honoured(settings) -> None:
     red.vault.close()
 
 
-def test_default_language_is_french() -> None:
-    """The plugin ships FR-first; an empty config must not silently fall back
-    to English rules, which would leave French formats undetected."""
-    assert load_settings(config={}).languages == ("fr",)
+def test_every_language_is_on_by_default() -> None:
+    """A pack that is off is a leak nobody is told about."""
+    assert load_settings(config={}).languages == ("fr", "en")
 
 
 def test_disabled_plugin_is_a_pure_no_op(settings) -> None:

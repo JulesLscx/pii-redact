@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Iterator, List, Optional, Pattern, Sequence, Tuple
 
 from .checks import Check
@@ -45,12 +46,19 @@ BARE_TOKEN_RE: Pattern[str] = re.compile(r"(?<![\w\[])([A-Z][A-Z_]{2,15})_(\d{4,
 class Priority:
     """Ordering bands for rules. Lower runs first and claims its text first."""
 
+    SECRET = 5        # credentials: a key must not be read as an account number
     STRUCTURED = 10   # IBAN, card, national id, tax id — unambiguous shapes
     CONTACT = 20      # email, phone, credential-bearing URL, plate
     ADDRESS = 30      # street addresses (must beat the postal-code rule)
     NAME = 40         # people and organisations, anchored by title or field
     QUASI = 70        # amounts, dates, IP addresses
     GENERIC = 90      # bare postal / ZIP codes — last, always
+
+
+@lru_cache(maxsize=2)
+def _lower(text: str) -> str:
+    """One lower-case copy for all the rules that look at the same text."""
+    return text.lower()
 
 
 @dataclass(frozen=True)
@@ -64,7 +72,7 @@ class Rule:
     """
 
     entity_type: str
-    pattern: Pattern[str]
+    pattern: LazyPattern
     group: int = 0
     priority: int = Priority.NAME
     #: Language code this rule came from — surfaced by ``piiredact doctor``.
@@ -72,24 +80,58 @@ class Rule:
     #: The rule cannot match unless one of these substrings is present. Checking
     #: that first makes a rule nearly free on the texts that do not concern it.
     needs: Tuple[str, ...] = ()
+    #: The same in lower case, for the labels a rule is anchored on.
+    labels: Tuple[str, ...] = ()
     #: Last word on an ambiguous shape: a checksum, a label nearby.
     check: Optional[Check] = None
 
     def finditer(self, text: str) -> Iterator[Tuple[int, int, str]]:
         if self.needs and not any(needle in text for needle in self.needs):
             return
+        if self.labels:
+            lowered = _lower(text)
+            if not any(label in lowered for label in self.labels):
+                return
         for match in self.pattern.finditer(text):
             start, end = match.span(self.group)
             if start < 0 or end <= start:
                 continue
             if self.check is not None and not self.check(text, start, end):
                 continue
-            yield start, end, match.group(self.group)
+            # The vault stores values without the space around them, so a span
+            # that includes some would not restore to what was written.
+            matched = match.group(self.group)
+            start += len(matched) - len(matched.lstrip())
+            matched = matched.strip()
+            yield start, start + len(matched), matched
 
 
-def compile_pattern(pattern: str, flags: int = 0) -> Pattern[str]:
+class LazyPattern:
+    """A regular expression compiled on first use.
+
+    A hook process lives for one event, and compiling rules that its profile or
+    its text never calls for would be a good part of its cost.
+    """
+
+    __slots__ = ("pattern", "flags", "_compiled")
+
+    def __init__(self, pattern: str, flags: int = 0) -> None:
+        self.pattern = pattern
+        self.flags = flags
+        self._compiled: Optional[Pattern[str]] = None
+
+    def compiled(self) -> Pattern[str]:
+        if self._compiled is None:
+            self._compiled = re.compile(self.pattern, self.flags)
+        return self._compiled
+
+    def finditer(self, text: str) -> Iterator["re.Match[str]"]:
+        return self.compiled().finditer(text)
+
+
+def compile_pattern(pattern: str, flags: int = 0) -> LazyPattern:
     """Shorthand used by the language packs."""
-    return re.compile(pattern, flags)
+    return LazyPattern(pattern, flags)
 
 
 def order_rules(rules: Sequence[Rule]) -> Tuple[Rule, ...]:

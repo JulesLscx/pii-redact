@@ -38,7 +38,10 @@ needs lower-level methods (`redact_obj`, `redact_payload`, `restore_obj`,
   in-process adapter (model: `piiredact/adapters/hermes.py`).
 - If the host can spawn a subprocess: reuse
   `piiredact/adapters/stdio.py` (`python3 -m piiredact serve`).
+- If the host lets you change its base URL: you need no connector, use the proxy
+  (`piiredact proxy`, `piiredact/adapters/proxy.py`).
 - If the host only speaks HTTP: wrap the stdio request handler (see below).
+- If you only want clean logs: `piiredact/logfilter.py` or `piiredact filter`.
 - If you only want observability and no interception: model
   `piiredact/adapters/telemetry.py`.
 

@@ -32,6 +32,7 @@ class EntityType:
     EMAIL = "EMAIL"
     PHONE = "PHONE"
     URL = "URL"           # only URLs carrying credentials
+    SECRET = "SECRET"     # API key, password, private key, one-time code
     IP = "IP"
 
     ADDR = "ADDR"         # street address
@@ -60,6 +61,7 @@ CORE_IDENTIFIERS: Tuple[str, ...] = (
     EntityType.NATIONAL_ID,
     EntityType.TAX_ID,
     EntityType.URL,
+    EntityType.SECRET,
 )
 
 #: Identifying in context: a name, an address, a plate. Redacted by default,
@@ -172,6 +174,14 @@ TYPE_ALIASES: Dict[str, str] = {
     "dates": EntityType.DATE,
     "ipaddress": EntityType.IP,
     "ipv4": EntityType.IP,
+    "ipv6": EntityType.IP,
+    "secrets": EntityType.SECRET,
+    "password": EntityType.SECRET,
+    "passwords": EntityType.SECRET,
+    "apikey": EntityType.SECRET,
+    "credential": EntityType.SECRET,
+    "credentials": EntityType.SECRET,
+    "motdepasse": EntityType.SECRET,
     "url": EntityType.URL,
     "urls": EntityType.URL,
 }
@@ -327,3 +337,22 @@ def resolve_overlaps(spans: Sequence[Span]) -> List[Span]:
         accepted.append(span)
         last_end = span.end
     return accepted
+
+
+def merge_overlaps(spans: Sequence[Span], text: str) -> List[Span]:
+    """Return non-overlapping spans that together cover every input span.
+
+    Unlike :func:`resolve_overlaps`, which drops the loser, two spans that
+    straddle each other become one: dropping either would send its other half.
+    """
+    merged: List[Span] = []
+    for span in sorted(spans, key=lambda s: (s.start, -(s.end - s.start))):
+        if not merged or span.start >= merged[-1].end:
+            merged.append(span)
+        elif span.end > merged[-1].end:
+            last = merged[-1]
+            wider = max(last, span, key=lambda s: s.end - s.start)
+            merged[-1] = Span(
+                last.start, span.end, wider.entity_type, text[last.start:span.end], wider.origin
+            )
+    return merged

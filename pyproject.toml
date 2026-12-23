@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "piiredact"
 version = "0.1.0"
-description = "Local, deterministic PII pseudonymisation for LLM agents (FR rules, SQLite vault, host-agnostic core)"
+description = "Local, deterministic PII pseudonymisation for LLM agents (rules, SQLite vault, proxy, host-agnostic core)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

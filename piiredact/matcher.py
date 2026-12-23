@@ -37,7 +37,9 @@ _WORD_RE = re.compile(r"[^\W_]+")
 _GAP_RE = re.compile(r"[\s.,_/'’\-]{1,4}")
 
 #: Compared character for character: punctuation is part of the value.
-_EXACT_TYPES = frozenset({EntityType.EMAIL, EntityType.URL, EntityType.AMOUNT})
+_EXACT_TYPES = frozenset(
+    {EntityType.EMAIL, EntityType.URL, EntityType.AMOUNT, EntityType.SECRET}
+)
 
 #: Words that occur in names *and* in ordinary capitalised text. They are never
 #: matched on their own as "part of a known name"; the full name still is.
@@ -60,6 +62,20 @@ AMBIGUOUS_PARTS: FrozenSet[str] = frozenset(
     services equipe agence direction centre
     """.split()
 )
+
+
+def worth_knowing(entity_type: str, literal: str) -> bool:
+    """False for a value that is too ordinary to be looked for everywhere.
+
+    ``password=admin`` is masked where it stands. Masking every later "admin"
+    would garble the conversation and protect nothing.
+    """
+    if len(literal) < MIN_LITERAL_LEN:
+        return False
+    if entity_type != EntityType.SECRET:
+        return True
+    letters = sum(char.isalpha() for char in literal)
+    return len(literal) >= 8 and 0 < letters < len(literal)
 
 
 class _Entry(NamedTuple):
@@ -105,7 +121,7 @@ class LiteralMatcher:
     def add(self, entity_type: str, value: str) -> None:
         """Index one value."""
         literal = value.strip()
-        if len(literal) < MIN_LITERAL_LEN:
+        if not worth_knowing(entity_type, literal):
             return
         folded = fold(literal)
         matches = list(_WORD_RE.finditer(folded))

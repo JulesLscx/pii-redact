@@ -6,10 +6,12 @@ the property that was broken, not by the module that broke it.
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import io
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -271,6 +273,25 @@ def test_signed_and_binary_blocks_are_untouched(red) -> None:
     ]
     request = {"messages": [{"role": "assistant", "content": blocks}, {"role": "user", "content": MAIL}]}
     assert redact_request(red, request)[0]["messages"][0]["content"] == blocks
+
+
+def test_a_binary_label_does_not_exempt_text(red) -> None:
+    for node in (
+        {"type": "image/png", "data": f"mail {MAIL}"},
+        {"type": "application/pdf", "base64": base64.b64encode(f"mail {MAIL}".encode()).decode()},
+    ):
+        assert red.redact_obj(node)[1] == 1
+        out, count = redact_request(red, {"messages": [{"role": "user", "content": [node]}]})
+        assert count == 1 and MAIL not in json.dumps(out)
+    out, _ = redact_request(red, {"input": f"data:image/png;base64,AAAA {MAIL}"})
+    assert MAIL not in out["input"]
+
+
+def test_the_name_of_a_speaker_is_content(red) -> None:
+    red.learn("PERSON", "Bertrand Fauchier")
+    message = {"role": "user", "name": "Bertrand_Fauchier", "content": "hi"}
+    out, _ = redact_request(red, {"messages": [message]})
+    assert re.fullmatch(r"PERSON_\d{4}", out["messages"][0]["name"])
 
 
 def test_images_returned_by_a_tool_are_untouched(red) -> None:

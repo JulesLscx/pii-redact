@@ -104,6 +104,12 @@ _NETWORK_RE: Pattern[str] = re.compile(
     re.I | re.X,
 )
 
+#: Commands computed at run time: what they will do cannot be read here.
+_COMPUTED_RE: Pattern[str] = re.compile(
+    r"(?:^|[;&|\n(])\s*(?:\$|`)|(?<![\w-])(?:eval|xxd\s+-r)(?![\w-])"
+    r"|(?<![\w-])base64\s+(?:-d|-D|--decode)|\|\s*(?:ba|z|da|k)?sh(?![\w-])"
+)
+
 _WORDS_RE: Pattern[str] = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _NORMALISE_RE: Pattern[str] = re.compile(r"[^a-z0-9]+")
 
@@ -161,6 +167,7 @@ def commands_in(args: Any) -> str:
 def reaches_network(command: str) -> bool:
     """True when a shell command or script looks like it sends data out.
 
+    So does a command that is only known when it runs (``$(… | base64 -d) host``).
     Quotes and backslashes are dropped first: ``c\\url`` and ``cu''rl`` run
     ``curl`` just as well.
     """
@@ -168,6 +175,7 @@ def reaches_network(command: str) -> bool:
         return False
     return bool(
         _NETWORK_RE.search(command)
+        or _COMPUTED_RE.search(command)
         or _NETWORK_RE.search(re.sub(r"[\\'\"]", "", command))
     )
 

@@ -5,7 +5,7 @@ Precedence, highest first:
 1. ``PII_REDACT_*`` environment variables — for one-off runs, CI, and hosts
    that only know how to set env vars (``~/.hermes/.env``);
 2. the config file — ``config.toml``, the place to express a durable policy;
-3. built-in defaults — French, ``balanced`` profile, no NER.
+3. built-in defaults — French and English, ``balanced`` profile, no NER.
 
 Nothing else in the core reads ``os.environ`` or touches the filesystem for
 configuration, so a host can bypass both layers entirely by constructing a
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
-from .lang import DEFAULT_LANGUAGE, default_ner_model, normalise_languages
+from .lang import DEFAULT_LANGUAGES, default_ner_model, normalise_languages
 from .types import DEFAULT_PROFILE, PROFILES, resolve_types
 
 _TRUTHY = {"1", "true", "yes", "on"}
@@ -166,7 +166,7 @@ class Settings:
     Off by default — redacting is non-destructive and keeps the agent moving.
     """
 
-    languages: Tuple[str, ...] = (DEFAULT_LANGUAGE,)
+    languages: Tuple[str, ...] = DEFAULT_LANGUAGES
     """Active language packs, most important first."""
 
     profile: str = DEFAULT_PROFILE

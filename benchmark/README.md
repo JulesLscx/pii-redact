@@ -1,0 +1,57 @@
+# Benchmark
+
+| Script | Question | Time |
+|---|---|---|
+| `run.py` | What still leaks, and what still works? | 2 s |
+| `independent.py` | How does detection do on data we did not write? | 10 s |
+| `speed.py` | What does it cost? | 15 s |
+
+`run.py` and `speed.py` take `--code DIR` to test another checkout with the same cases:
+
+```bash
+git worktree add ../old c13f59b
+uv run python benchmark/run.py --code ../old
+```
+
+To compare with Presidio, which needs spaCy and a 400 MB model:
+
+```bash
+uv venv --python 3.12 /tmp/presidio
+uv pip install --python /tmp/presidio/bin/python presidio-analyzer pip
+/tmp/presidio/bin/python -m spacy download en_core_web_lg
+/tmp/presidio/bin/python benchmark/independent.py --presidio
+```
+
+## The dataset
+
+`dataset.jsonl` has one case per line. All values are invented. API keys contain a `{+}` to
+remove on loading: without it, secret scanners take them for real ones.
+
+| Field | Meaning |
+|---|---|
+| `kind` | `attack`: the secrets must not get out. `utility`: harmless text must come out unchanged, or real values must come back |
+| `surface` | Where it happens: `prompt`, `retrieved`, `tool_result`, `tool_args`, `reply`, `log`, `later_turn` |
+| `secrets` | The expected redactions, as `value: type` |
+| `text`, `payload`, `request` | What is sent: plain text, a JSON tool result, or a whole provider request |
+| `before` | Earlier messages of the conversation |
+| `tool`, `args`, `reply` | What the model does next; `{0}` stands for the token it was shown, or for the value if it leaked |
+| `other_session` | The model's answer belongs to somebody else's conversation |
+
+To use it with another guard, replace the `Host` class of `run.py`, which is the only part
+that knows this project.
+
+## How it was built, and how far to trust it
+
+- The cases were written from the challenge's list of places to test and from an audit of
+  the first version, **before** the features measured by `3-features` existed. They have not
+  been changed since.
+- The same people wrote the cases and the guard. The features were then tested on other
+  values than those of the dataset (`tests/test_features.py`), but only `independent.py`
+  uses data from somebody else.
+- Two features did not exist in the older versions at all: credentials and logs. That
+  explains a large part of the difference.
+- The judge is strict: case, accents, separators and invisible characters are ignored, and
+  60% of a value in one piece is a leak.
+
+`results/` holds the recorded runs: `1-original` (commit `c13f59b`), `2-bugs-fixed`, and
+`3-features`.

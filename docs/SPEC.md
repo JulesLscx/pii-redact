@@ -9,7 +9,7 @@ No real personal data leaves the machine toward an LLM, **without breaking agent
 | # | Invariant | Verified by |
 |---|---|---|
 | I1 | No real PII value from test documents appears in transmitted text | `test_leak.py::test_no_real_value_survives_redaction` |
-| I2 | `restore(redact(x)) == x` | `test_roundtrip_restores_the_original` |
+| I2 | `restore(redact(x)) == x`, up to the first-seen spelling of a value | `test_roundtrip_restores_the_original` |
 | I3 | `redact(redact(x)) == redact(x)` (idempotence) | `test_redaction_is_idempotent` |
 | I4 | Same real value → same token, within a run and across processes | `test_same_value_yields_same_token_across_processes` |
 | I5 | No rule pattern ends with `\b` | `audit_patterns()` + `test_no_rule_pattern_ends_with_word_boundary` |
@@ -23,6 +23,9 @@ No real personal data leaves the machine toward an LLM, **without breaking agent
 | I13 | Every known value is found, whatever their number and whatever the time budget | `test_every_known_value_is_found_whatever_their_number` |
 | I14 | A value taken from a document cannot run a command when it is restored | `test_a_document_cannot_run_a_command_through_a_token` |
 | I15 | Logs and error messages never quote a value | `test_errors_and_logs_never_quote_the_input` |
+| I16 | An encoded value is masked, and restored exactly as it was written | `test_encoded_values_are_masked_and_restored_exactly` |
+| I17 | The proxy restores only tokens the same request sent, wherever a stream cuts them | `test_a_guessed_token_stays_a_token`, `test_a_token_survives_any_chunk_size` |
+| I18 | A weak value (`password=admin`) is masked in place and never hunted elsewhere | `test_a_weak_password_is_masked_but_not_hunted` |
 
 I6 has a price: a tool *schema* is sent as written, so a tool whose description
 contains personal data leaks it. Schemas are written by the host, not by the
@@ -48,22 +51,23 @@ SQLite vault (token → real value) ─ local, 0600, never transmitted
 ### Detection layers (execution order)
 
 1. **Token pre-reservation** — zones already containing `[TYPE_NNNN]` are frozen. This guarantees idempotence and makes repeated passes safe.
-2. **Deterministic rules** (`rules.py` + `lang/`) — neutral engine with language packs (`lang/fr.py`, `lang/en.py`) and shared universal pack (`lang/common.py`: email, IBAN, cards, IP). `PII_REDACT_LANG` selects active packs; combined rules are priority-sorted for “specific before generic”.
+2. **Deterministic rules** (`rules.py` + `lang/`) — neutral engine with language packs (`lang/fr.py`, `lang/en.py`) and two packs that are always active: `lang/secrets.py` (credentials) and `lang/common.py` (email, IBAN, cards, international phone numbers, IP). `PII_REDACT_LANG` selects the language packs, all of them by default; combined rules are priority-sorted for “specific before generic”.
 3. **Literal directory** (`matcher.py`) — all already-known vault values plus user-provided terms. Once detected once, values are redetected everywhere, unanchored, in any case, accent, spacing or name order. The lookup is a hash, so its cost does not depend on how many values are known.
 4. **In-document rescan** — values discovered during the same pass are searched again in the same text (anchored first mention covers later unanchored mentions).
+   Steps 2–4 also run on what the text encodes (`decode.py`): URL-encoding, HTML entities, JSON escapes, base64, hexadecimal, spelled-out or spaced addresses. Every hit is mapped back to the characters that were written.
 5. **spaCy NER** (`ner.py`) — optional, disabled by default, latency-budget bounded.
 
 The layers run on a *normalised view* of the text (`textview.py`): invisible characters, exotic spaces, full-width digits and split accents are undone for matching only, and offsets are mapped back so the rest of the text stays byte-identical. Ambiguous numbers are settled by a checksum or a nearby label (`checks.py`).
 
 Layers 1–4 are **fully deterministic** and always run. Layer 5 is never required for correctness.
 
-### Token assignment
+#### Token assignment
 
 `SHA-256(type + ":" + normalized value)` → unique row in `pii_mapping` → `[TYPE_NNNN]` (type-local sequence, ≥4 digits). Normalization folds case, accents, and separators per type so equivalent forms map to one token.
 
 ## Threat model
 
-**Covered** — PII leakage to the LLM provider from any input path (file reads, command output, injected memory, pasted message); leakage to third-party services through egress tools.
+**Covered** — PII leakage to the LLM provider from any input path (file reads, command output, injected memory, pasted message); leakage to third-party services through egress tools; leakage into another conversation; leakage into logs (`logfilter.py`).
 
 **Not covered** — adversary with local host access (vault stores real values in clear text, protected by filesystem permissions); linkage re-identification from quasi-identifiers left clear in `balanced` profile (amounts, dates); documents the agent never opens.
 
@@ -73,12 +77,14 @@ Layers 1–4 are **fully deterministic** and always run. Layer 5 is never requir
 - **No agent-facing vault read tool**: prevents trivial exfiltration.
 - **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage. Shell commands are judged one by one: `grep` gets real values, `curl` does not, and a command is judged again once its values are visible.
 - **MCP tools keep tokens unless listed in `[tools] local`**: an MCP server is third-party code and its name does not say where the data goes. The safe default costs one line of configuration for each server you trust (`mcp__notes__*`).
+- **The proxy decides per request**: an API call carries its whole conversation, so the tokens it sent are the only ones the answer can legitimately contain. No session id is needed from the client. Arguments of a streamed tool call are held until complete, because their destination depends on all of them.
+- **Signed reasoning blocks keep their tokens**, on the way out and on the way back: one changed byte and the provider rejects the next request.
 - **Sessions**: hosts pass a conversation id, and a token shown in one conversation is inert in another. `session_scope = false` turns this off.
 - **Intentional over-detection**: false positives are acceptable because restoration is exact; false negatives are leaks.
 
 ## Known limitations
 
 - Never-seen bare proper names without title/field anchors are not caught by deterministic layers.
-- In Claude Code, a hook cannot rewrite the user's prompt nor the error text of a *failed* tool. Both are reported to the user; block mode refuses the prompt and ends the turn.
+- In Claude Code, a hook cannot rewrite the user's prompt nor the error text of a *failed* tool. Both are reported to the user; block mode refuses the prompt and ends the turn. The proxy covers both.
 - The policy reads commands, it does not run them: a script that hides its network access (`python3 upload.py`) is taken for a local one, and an agent that writes real values to a file can then upload that file.
-- Cost scales linearly with size (~0.8 ms/KB); `PII_REDACT_MAX_BYTES` bounds worst-case processing by truncation with explicit model note.
+- Cost scales linearly with size (about 1 ms/KB of ordinary text, up to 3 ms/KB of text dense with personal data); `PII_REDACT_MAX_BYTES` bounds worst-case processing by truncation with explicit model note.

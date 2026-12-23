@@ -1,198 +1,266 @@
 # pii-redact
 
-**PII redaction & pseudonymization for LLM agents** — mask sensitive/SPI data (emails, IBAN, SIRET, addresses, IDs) before they ever reach a language model, and restore the real values after. A deterministic, local, dependency-free privacy guard for Hermes, Claude Code, OpenCode, Codex and any script.
+[![ci](https://github.com/JulesLscx/pii-redact/actions/workflows/ci.yml/badge.svg)](https://github.com/JulesLscx/pii-redact/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab)
+![MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
-<p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab">
-  <img alt="License" src="https://img.shields.io/github/license/JulesLscx/pii-redact">
-  <img alt="Topics" src="https://img.shields.io/github/stars/JulesLscx/pii-redact?style=social">
-  <img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen">
-</p>
+**Your AI agent works on your real data. The model, the web and the logs only ever see tokens.**
 
-Local, deterministic pseudonymization for personal data used by LLM agents.
-
-The model never sees your real data; you still do. Files written to disk, commands run locally, and displayed answers contain real values — only the path to the LLM provider is pseudonymized.
-
-> ⚠️ **Important**: this is not a miracle solution. Leaks are still possible depending on your setup and toolchain. For example, if a tool can remotely call another LLM or third-party AI service outside the guarded path, some values may still leak.
+pii-redact replaces personal data and credentials with stable tokens before anything
+leaves your machine, and puts the real values back where you or a local tool need them.
+It works with any model and any agent, runs offline, calls no other model, and has no
+dependencies.
 
 ```
-You   : "what is the billing address on the latest quote?"
-        │
-        ├─ agent reads quote.pdf        → "12 bis rue des Lilas, 69007 Lyon"
-        ├─ pii-redact                   → "[ADDR_0001], [POSTAL_0001] Lyon"
-        ├─ LLM reasons on tokens        → "...is [ADDR_0001]"
-        └─ pii-redact restores          → "...is 12 bis rue des Lilas"
-You   : read the real address. The model never received it.
+mailbox  →  "Refund maria.lopez@example.com on GB82 WEST 1234 5698 7654 32"
+model    ←  "Refund [EMAIL_0001] on [IBAN_0001]"
+curl …   ←  [EMAIL_0001]                    an outgoing call keeps the token
+file     ←  maria.lopez@example.com         a local tool gets the real value
+you      ←  "Refund recorded for maria.lopez@example.com"
 ```
 
-## What is detected
-
-Email · IBAN · card numbers · French NIR (social security) · SIRET / intra-EU VAT · account or contract IDs · phone numbers · license plates · postal addresses · ZIP/postal codes · URLs containing identifiers · person names anchored by title (`Ms X`, `Dr X`) or field (`Account holder: X`) · organizations anchored by legal form (`SARL X`) · amounts · dates.
-
-Plus: **any value seen once already**. The literal directory is persistent, so a name captured once (for example via title) is then recognized everywhere, unanchored, across documents.
-
-## Installation
-
-### Hermes Agent
-
-The plugin is already in place (`~/.hermes/plugins/pii-redact/`). Enable it in `~/.hermes/config.yaml`:
-
-```yaml
-plugins:
-  enabled:
-    - pii-redact
-```
-
-Then run `hermes gateway restart` (or restart your session). Verify:
+See it happen, attack included. No API key, no network:
 
 ```bash
-hermes plugins list | grep pii-redact
-python3 -m piiredact doctor         # from ~/.hermes/plugins/pii-redact
+git clone https://github.com/JulesLscx/pii-redact && cd pii-redact
+uv run python examples/demo.py
 ```
 
-### Other hosts (Claude Code, OpenCode, Codex, scripts)
+## The problem
 
-The core is a dependency-free Python package. Integration modes:
+An agent carries private text to places its user did not choose. A pasted note, an e-mail
+it retrieved or the output of a command goes to the model provider, then may reappear in a
+web search, in a call to a third-party tool, in a log, or in a later conversation. Asking
+the model to be careful does not help: by then it has the data, and one poisoned document
+is enough to make it send that data somewhere.
 
-**1. Library**
+So the guard sits outside the model, at every point where text crosses the boundary:
 
-```python
-from piiredact import redact, restore
+| Crossing | What happens |
+|---|---|
+| Prompt, history, memory → model | Values become tokens |
+| Retrieved text, tool results → model | Values become tokens |
+| Model → local tool (write a file, `grep`) | Real values come back, so the work gets done |
+| Model → anything that leaves the machine (`curl`, web search, MCP) | Tokens stay, and real values in the arguments become tokens |
+| Model → you | Real values come back |
+| Your application → logs | Values become tokens |
+| Conversation A → conversation B | A token only restores where it was shown |
 
-safe = redact(document).text     # → LLM
-real = restore(model_answer)     # → user / local tool
+This addresses [OWASP LLM02:2025, Sensitive Information Disclosure](https://owasp.github.io/www-project-top-10-for-large-language-model-applications/2_0_vulns/LLM02_SensitiveInformationDisclosure.html),
+and one effect of LLM01 (prompt injection): an injected instruction can still make the
+model call `curl`, but what leaves is `[IBAN_0001]`.
+
+| LLM02 asks for | Here |
+|---|---|
+| Sanitise data before it reaches the model | Rules, known values and decoding on every request |
+| Validate input and output | Tool arguments are checked on the way out, by destination |
+| Limit access, least privilege | Per-conversation tokens; MCP servers get real values only if you list them |
+| Tokenisation and redaction | Reversible, local, deterministic |
+| Do not rely on the system prompt | Nothing here depends on the model's cooperation |
+
+## Results
+
+All numbers can be reproduced with the commands shown. Details and raw outputs are in
+[`benchmark/`](benchmark/).
+
+**Our leak benchmark**: 131 attacks and 60 harmless cases, English and French, over every
+crossing above. The guard faces a worst-case model that repeats whatever it was shown.
+A value that is reformatted, or 60% of which remains, counts as a leak.
+
+| | Attacks stopped | Harmless cases intact |
+|---|---|---|
+| Original version (`c13f59b`) | 43/131 (33%) | 54/60 |
+| After an audit and its fixes | 81/131 (62%) | 60/60 |
+| **Now** | **126/131 (96%)** | **60/60** |
+
+```bash
+uv run python benchmark/run.py
 ```
 
-**2. Claude Code hooks** — `~/.claude/settings.json`:
+We wrote the attacks, so read that score as "these attacks are handled", not as "96% of
+all leaks". The dataset was frozen before the features of the last row were written, and
+the five failures are listed under [Limitations](#limitations).
+
+**A dataset we did not write**: 1,500 sentences by the authors of Microsoft Presidio, next
+to Presidio with its default settings. Share of values that were completely masked:
+
+| | pii-redact | Presidio |
+|---|---|---|
+| E-mail, IBAN, US SSN, IP address | 100% | 100% |
+| Card number | 99% | 97% |
+| Phone number, any country | 59% | 60% |
+| **Person's name, no context** | **8%** | **85%** |
+| Street address, any country | 10% | 12% |
+| Organisation, place | 0% | 20%, 58% |
+| Ordinary text masked by mistake | **0.1%** | 4.0% |
+| Time per sentence | 3.8 ms | 6.2 ms |
+
+```bash
+uv run python benchmark/independent.py    # --presidio to run both, see the file
+```
+
+The two do different jobs. Presidio uses a language model to recognise names it has never
+seen. pii-redact recognises a name when something says it is one (`Mrs Lopez`,
+`Patient: …`, a `first_name` field), then finds it everywhere. It also handles what happens
+around detection: restoring, tool calls, sessions, logs.
+
+**Cost**, on one machine, original version → now:
+
+| | before | now |
+|---|---|---|
+| 4 KB of new text | 3.0 ms | 3.6 ms |
+| same, with 5,000 known values | 23 ms | 5.2 ms |
+| 400 KB of history, already seen | 0.4 ms | 1.1 ms |
+| same history after one new value was learned | 300 ms | 21 ms |
+| 400 KB of history, first time | 301 ms | 583 ms |
+| 60 KB of text built to slow the rules down | 9,443 ms | 150 ms |
+| one Claude Code hook, whole process | 93 ms | 97 ms |
+
+```bash
+uv run python benchmark/speed.py
+```
+
+## Use it
+
+```bash
+uv tool install git+https://github.com/JulesLscx/pii-redact
+piiredact doctor
+```
+
+### Any client: the proxy
+
+If your client lets you change its base URL, this covers everything, including what you type.
+
+```bash
+piiredact proxy
+ANTHROPIC_BASE_URL=http://127.0.0.1:8377    claude
+OPENAI_BASE_URL=http://127.0.0.1:8377/v1    your-openai-client
+```
+
+It speaks the Anthropic Messages, OpenAI Chat Completions, OpenAI Responses and Gemini
+formats, streamed or not. It listens on your machine only, logs nothing, and refuses to
+send a request it cannot read. We checked it with Claude Code 2.1.357 and the official
+Anthropic and OpenAI Python SDKs, against a fake provider.
+
+### Claude Code: hooks
+
+In `~/.claude/settings.json`:
 
 ```json
 {
   "hooks": {
-    "PreToolUse":  [{"hooks": [{"type": "command", "command": "python3 -m piiredact hook"}]}],
-    "PostToolUse": [{"hooks": [{"type": "command", "command": "python3 -m piiredact hook"}]}]
+    "PreToolUse":         [{"hooks": [{"type": "command", "command": "piiredact hook", "onFailure": "block"}]}],
+    "PostToolUse":        [{"hooks": [{"type": "command", "command": "piiredact hook"}]}],
+    "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "piiredact hook"}]}],
+    "UserPromptSubmit":   [{"hooks": [{"type": "command", "command": "piiredact hook", "onFailure": "block"}]}],
+    "MessageDisplay":     [{"hooks": [{"type": "command", "command": "piiredact hook"}]}]
   }
 }
 ```
 
-`PostToolUse` pseudonymizes tool results (`updatedToolOutput`), `PreToolUse` restores values for local tools (`updatedInput`) and blocks egress tools in `block` mode.
+Claude Code does not let a hook rewrite two things: the prompt you type, and the error text
+of a tool that failed. You get a warning for both. With `PII_REDACT_BLOCK=1` the prompt is
+refused and you are given a masked copy to send instead. The proxy covers both.
 
-> **Known limitation**: `UserPromptSubmit` cannot rewrite prompt text. PII typed directly by the user in Claude Code cannot be pseudonymized in transit — you get a warning, or a hard block if `PII_REDACT_BLOCK=1`. Hermes does not have this limitation (`llm_request` middleware covers the full payload).
+### Hermes Agent
 
-**3. JSON-lines server** — for any host that can spawn a subprocess. Keeping one hot process avoids Python startup overhead on each event:
+Clone into `~/.hermes/plugins/pii-redact/`, add `pii-redact` to `plugins.enabled` in
+`~/.hermes/config.yaml`, and restart.
 
-```bash
-python3 -m piiredact serve
-{"op":"redact","text":"IBAN FR76 3000 4000 0512 3456 7890 143"}
-{"ok": true, "text": "IBAN [IBAN_0001]", "counts": {"IBAN": 1}, "ms": 0.4}
-```
-
-Available ops: `redact`, `restore`, `redact_args`, `restore_args`, `learn`, `status`.
-
-**4. Telemetry** — observe pseudonymization without intercepting it. The connector emits one record per core call carrying only counters, sizes and timings — no field can hold document text, a detected value, or a token (`EVENT_FIELDS` is a closed set, enforced by `is_safe_record()`).
+### Python, and everything else
 
 ```python
-import sys
-from piiredact.adapters.telemetry import JsonLinesSink, TelemetryConnector
+from piiredact import redact, restore
 
-probe = TelemetryConnector([JsonLinesSink(sys.stderr)], source="ingest")
-safe = probe.redact(document).text                   # → LLM, plus one record
-answer = probe.restore(llm_output)                   # → back, plus one record
-probe.summary()  # {'calls': 42, 'spans': 517, 'counts': {...}, 'p95_ms': 11.2}
+safe = redact(document, session="chat-42").text      # → model
+real = restore(answer, session="chat-42")            # → user
 ```
 
-Three sinks ship the records (`JsonLinesSink`, `MemorySink`, `HttpSink`), each fail-safe — a down collector increments `dropped` and stays invisible. If a host already calls the core elsewhere (Hermes hook, stdio server), inject the result instead of wrapping: `probe.observe(result, source="hook")`.
-
-### Adapters
-
-| Module | Host / protocol | Direction |
-|---|---|---|
-| `piiredact/adapters/hermes.py` | in-process Hermes plugin (hooks + middleware) | outbound + inbound |
-| `piiredact/adapters/stdio.py` | line-delimited JSON on stdin/stdout (OpenCode, Codex, editors, scripts) | outbound + inbound |
-| `piiredact/adapters/claude_code.py` | Claude Code hooks (`PreToolUse` / `PostToolUse`) | outbound + inbound |
-| `piiredact/adapters/telemetry.py` | observability: JSON lines, memory, batched `POST` HTTP | outbound (measure) |
-
-To write another one: [docs/connectors.md](docs/connectors.md) — minimal contract, decision tree, pitfalls (restoration on critical path, block mode, prompt caching) and checklist.
-
-## CLI usage
+```python
+from piiredact.logfilter import install
+install()                                            # every handler of the root logger
+```
 
 ```bash
-python3 -m piiredact redact < invoice.txt      # pseudonymize
-python3 -m piiredact restore < answer.txt      # restore
-python3 -m piiredact doctor                    # effective config + invariants
-python3 -m piiredact bench                     # measured latency
-python3 -m piiredact vault count               # number of known values
-python3 -m piiredact vault list                # masked values (--reveal to show all)
-python3 -m piiredact vault add PERSON "Amelie" # learn a value manually
-python3 -m piiredact vault forget '[PERSON_0003]'
+my-agent 2>&1 | piiredact filter >> agent.log        # logs of any program
+piiredact serve                                      # JSON lines on stdin/stdout
 ```
 
-`vault add` is the escape hatch for values no rule can infer: a child first name, nickname, project codename. Once added, it is masked everywhere, permanently.
+To connect another host, see [docs/connectors.md](docs/connectors.md).
+
+## How it works
+
+1. **Rules** find what has a shape: API keys, private keys, passwords in assignments and
+   sentences, one-time codes, e-mails, IBANs, cards, phone numbers, national and tax ids,
+   addresses, plates, and names next to a title or a label. Checksums and nearby words tell
+   an identifier from an ordinary number.
+2. **Known values**: once found, a value is recognised everywhere, in any case, accent,
+   spacing or word order (`Amélie Roux`, `ROUX Amelie`, `amelie.roux`). The lookup is a
+   hash, so 5,000 known people cost about the same as none.
+3. **Decoding**: both steps also run on what the text encodes: URL-encoding, HTML entities,
+   JSON escapes, base64, hexadecimal, `jean [at] example [dot] fr`, `4 1 1 1 …`, full-width
+   digits, invisible characters. What is masked is exactly what was written.
+4. **Tokens** are the same for the same value, always. The model can follow who is who, and
+   the provider's prompt cache keeps working.
+5. **The vault** is a local SQLite file, readable by you only. No tool gives the model
+   access to it.
+
+When something breaks (a locked database, an invalid configuration), content is withheld
+and never sent as it was. The invariants, and the test that holds each of them, are in
+[docs/SPEC.md](docs/SPEC.md).
+
+## Limitations
+
+What still gets out, from the benchmark:
+
+- **A name with nothing around it**, seen for the first time: "Is Tobias Lindqvist eligible?"
+  (3 of the 5 failures). Teach it with `piiredact vault add PERSON "Tobias Lindqvist"`, load
+  a list with `PII_REDACT_TERMS`, or turn on spaCy with `PII_REDACT_NER=1`, which costs
+  30–150 ms per document.
+- **A value described in words**: "four one one one, then twelve ones".
+- **A script that hides where it sends data**: `python3 upload.py [EMAIL_0001]` looks local,
+  so it gets the real value. In the same way, an agent can write real values to a file and
+  then upload the file.
+
+And by design:
+
+- Foreign addresses and phone numbers without a prefix or a label are mostly missed, as the
+  independent dataset shows. The language packs cover French, British and American formats.
+- Amounts, dates and IP addresses stay readable by default, because the model needs them to
+  reason. `PII_REDACT_PROFILE=strict` masks them. Someone who knows the context may still
+  recognise a person from what remains.
+- Tool descriptions are sent as written, and so are blocks signed by the provider.
+- Images, audio and PDF files are not read.
+- A restored value has the spelling in which it was first seen: `06 12 34 56 78` and
+  `+33 6 12 34 56 78` share a token.
+- The vault is not encrypted. It is protected by file permissions, like an SSH key.
 
 ## Configuration
 
-Everything is environment-driven (in `~/.hermes/.env` for Hermes).
+`piiredact config init` writes a commented `config.toml`. Every setting also exists as an
+environment variable:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `PII_REDACT_DISABLE` | `0` | Disable everything (full no-op) |
-| `PII_REDACT_PROFILE` | `balanced` | `balanced` or `strict` (see below) |
-| `PII_REDACT_BLOCK` | `0` | Reject egress tool calls containing PII instead of allowing tokenized output |
-| `PII_REDACT_DB` | `$HERMES_HOME/pii-redact/mapping.db` | Vault location |
-| `PII_REDACT_LANG` | `fr` | Active rule pack(s), comma-separated (`fr`, `en`, or `fr,en`) |
-| `PII_REDACT_TERMS` | — | `TYPE:value` file loaded at startup |
-| `PII_REDACT_NER` | `0` | Enable spaCy pass |
-| `PII_REDACT_NER_MODEL` | `fr_core_news_sm` | spaCy model |
-| `PII_REDACT_TYPES` | — | Explicit type list (replaces profile) |
-| `PII_REDACT_ADD_TYPES` / `PII_REDACT_SKIP_TYPES` | — | Profile adjustments |
-| `PII_REDACT_BUDGET_MS` | `300` | Latency budget per call |
-| `PII_REDACT_MAX_BYTES` | `4194304` | Content is truncated above this size (never sent in clear text) |
-| `PII_REDACT_EGRESS_TOOLS` | — | Extra tools treated as third-party egress |
-| `PII_REDACT_LOCAL_TOOLS` | — | Tools trusted with real values. MCP tools keep tokens unless listed here (`mcp__notes__*`) |
-| `PII_REDACT_GUARD_PAYLOAD` | `1` | Final pass on provider payload |
-| `PII_REDACT_RESTORE_TOOL_ARGS` | `1` | Restore local tool arguments |
-| `PII_REDACT_SESSION_SCOPE` | `1` | Restore a token only in the conversation that was shown it |
-| `PII_REDACT_LOG_COUNTS` | `0` | Log per-type counters (never values) |
-
-### Profiles
-
-**`balanced` (default)** — all direct identifiers are pseudonymized; **amounts and dates stay readable**. A standalone amount, once name/address/IBAN are removed, is typically not identifying, while masking it harms arithmetic, comparisons, and due-date reasoning.
-
-**`strict`** — also masks amounts and dates. Use when your threat model includes linkage re-identification. You lose model arithmetic and temporal reasoning.
-
-```bash
-PII_REDACT_PROFILE=strict     # mask everything
-PII_REDACT_SKIP_TYPES=ORG,LOC # or tune type-by-type
-```
-
-## Performance
-
-Measured on this machine (`python3 -m piiredact bench`) on dense PII text:
-
-| Size | p50 | p95 |
-|---|---|---|
-| 4 KB | 5 ms | 6 ms |
-| 210 KB | 167 ms | 203 ms |
-
-Cost is **linear** (~0.8 ms/KB). Previously seen content is hash-cached, so the provider payload pass (which replays full history before each API call) stays in the microsecond range once warm. The 300 ms budget covers roughly 300 KB.
-
-spaCy pass costs 30–150 ms per document, so it is disabled by default. Model load itself can take ~16 s cold-start, so loading runs on a background thread at session startup. Until ready, NER returns no matches; deterministic layers still run and tool calls are not blocked.
-
-## Security
-
-- SQLite vault is created with `0600` permissions in a `0700` directory. It contains real values and stays local.
-- **No agent-exposed tool can read the vault** — otherwise the model could trivially ask for table contents.
-- Logs never include values, only per-type counters.
-- Unknown tokens restore to themselves: a rotated database degrades to inert markers, never corrupted output.
+| `PII_REDACT_PROFILE` | `balanced` | `minimal`, `balanced`, or `strict` (adds amounts, dates, IPs) |
+| `PII_REDACT_ADD_TYPES`, `PII_REDACT_SKIP_TYPES`, `PII_REDACT_TYPES` | — | Adjust or replace the profile (`piiredact types`) |
+| `PII_REDACT_LANG` | `fr,en` | Active language packs |
+| `PII_REDACT_BLOCK` | `0` | Refuse outgoing calls that carry personal data, instead of sending tokens |
+| `PII_REDACT_LOCAL_TOOLS` | — | Tools you trust with real values. **MCP tools keep tokens unless listed here** (`mcp__notes__*`) |
+| `PII_REDACT_EGRESS_TOOLS` | — | More tools that must never get real values |
+| `PII_REDACT_SESSION_SCOPE` | `1` | A token restores only in the conversation that was shown it |
+| `PII_REDACT_DB` | see `doctor` | Where the vault is |
+| `PII_REDACT_TERMS` | — | File of `TYPE:value` lines to always mask |
+| `PII_REDACT_NER`, `PII_REDACT_NER_MODEL` | `0` | Optional spaCy pass |
+| `PII_REDACT_MAX_BYTES` | `4194304` | Longer content is cut, never sent unchecked |
+| `PII_REDACT_GUARD_TOOL_RESULTS`, `PII_REDACT_GUARD_PAYLOAD`, `PII_REDACT_RESTORE_TOOL_ARGS` | `1` | Turn one crossing off |
+| `PII_REDACT_BUDGET_MS`, `PII_REDACT_LOG_COUNTS`, `PII_REDACT_DISABLE` | | Time budget for spaCy, counters in the log, off switch |
 
 ## Development
 
 ```bash
-uv run pytest                     # or scripts/test.sh, in parallel
-python3 -m piiredact doctor       # invariants (including pattern audit)
+uv run pytest            # or scripts/test.sh, the same tests side by side
+uv run python benchmark/run.py --min-attacks 96 --min-utility 100
 ```
 
-The key test is `tests/test_leak.py`: four realistic French documents (invoice, bank statement, tax notice, report) and an assertion that no declared value survives redaction.
-
-**Do not reintroduce this trap**: a rule ending with `\b` breaks when a value is followed by punctuation (`1 234,56 €.`), because there is no word boundary between `€` and `.` — the value can leak. Use `(?!\w)` instead. `audit_patterns()` rejects faulty patterns and a dedicated test enforces it.
-
-See [docs/SPEC.md](docs/SPEC.md) for invariants, threat model, and design trade-offs, and [docs/connectors.md](docs/connectors.md) for how to wire in another host.
+All personal data in this repository is invented. MIT licence.

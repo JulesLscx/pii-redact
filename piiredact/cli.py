@@ -10,7 +10,7 @@ exists yet:
     python -m piiredact vault add PERSON "Amelia"
     python -m piiredact serve                # persistent JSON-lines server
 
-``serve`` exists because per-event subprocess spawning costs ~80-120 ms of
+``serve`` exists because per-event subprocess spawning costs ~50-100 ms of
 interpreter startup, which would eat a third of the latency budget before any
 work happens. Hosts that fire many events should keep one server warm and talk
 to it over a pipe.
@@ -45,13 +45,13 @@ CONFIG_TEMPLATE = '''# piiredact configuration.
 # PII_REDACT_<SETTING> (see README). Precedence: environment > this file >
 # built-in defaults.
 
-# Which language packs to run. The first one also decides the default spaCy
-# model. Available: {languages}.
-language = ["en"]
+# Which language packs to run. All of them by default; the first one also
+# decides the default spaCy model. Available: {languages}.
+language = ["fr", "en"]
 
 # How much to mask.
 #   "minimal"  — only hard identifiers (email, phone, IBAN, card, national id,
-#                tax id, account, credential URLs)
+#                tax id, account, API keys, passwords, credential URLs)
 #   "balanced" — the above plus names, organisations, places, addresses,
 #                postal codes and plates. Amounts and dates stay readable so
 #                the model can still add up and reason about deadlines.
@@ -324,6 +324,26 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_proxy(args: argparse.Namespace) -> int:
+    from .adapters.proxy import make_server
+
+    get_redactor().warm_up()   # a broken configuration must show now
+    server = make_server(args.port, args.upstream)
+    print(f"pii-redact proxy on http://127.0.0.1:{server.server_port}", file=sys.stderr)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _cmd_filter(args: argparse.Namespace) -> int:
+    from .logfilter import filter_stream
+
+    filter_stream(sys.stdin, sys.stdout)
+    return 0
+
+
 def _cmd_hook(args: argparse.Namespace) -> int:
     from .adapters.claude_code import run
 
@@ -397,6 +417,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="JSON-lines server on stdin/stdout")
     serve.set_defaults(func=_cmd_serve)
+
+    proxy = sub.add_parser("proxy", help="guard any client through its base URL")
+    proxy.add_argument("--port", type=int, default=8377)
+    proxy.add_argument("--upstream", help="provider URL (default: chosen from the path)")
+    proxy.set_defaults(func=_cmd_proxy)
+
+    log_filter = sub.add_parser("filter", help="redact a log stream line by line")
+    log_filter.set_defaults(func=_cmd_filter)
 
     hook = sub.add_parser("hook", help="handle one Claude Code hook event on stdin")
     hook.set_defaults(func=_cmd_hook)

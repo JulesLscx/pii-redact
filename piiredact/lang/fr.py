@@ -55,7 +55,7 @@ _TOWN_RE = compile_pattern(r"[ \t]+(?:(?:Le|La|Les)[ ]|L')?[A-ZÀ-Ý][\w'’\-]+
 
 def _before_town(text: str, _start: int, end: int) -> bool:
     """French postal codes are written right before the town: ``69007 Lyon``."""
-    return _TOWN_RE.match(text, end) is not None
+    return _TOWN_RE.compiled().match(text, end) is not None
 
 
 RULES: Tuple[Rule, ...] = (
@@ -122,6 +122,10 @@ RULES: Tuple[Rule, ...] = (
             # excludes all-uppercase labels.
             r"((?-i:(?=[A-Z0-9\-]*\d)[A-Z0-9][A-Z0-9\-]{5,19}))(?!\w)",
             re.I,
+        ),
+        labels=(
+            "compte", "contrat", "dossier", "client", "adh", "assur", "police", "facture",
+            "ref", "réf",
         ),
         group=1,
         priority=Priority.STRUCTURED,

@@ -23,7 +23,7 @@ jobs:
       - name: Tests, latency limits included
         run: scripts/test.sh
       - name: Leak benchmark, may not fall below the published score
-        run: uv run python benchmark/run.py --min-attacks 61 --min-utility 100
+        run: uv run python benchmark/run.py --min-attacks 96 --min-utility 100
       - name: Demo
         run: uv run python examples/demo.py
       - name: The wheel installs and works on its own

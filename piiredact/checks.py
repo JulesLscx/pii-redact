@@ -68,6 +68,38 @@ def any_of(*checks: Check) -> Check:
     return lambda text, start, end: any(check(text, start, end) for check in checks)
 
 
+def card_ok(text: str, start: int, end: int) -> bool:
+    """Tell a card number from any other run of 12 to 19 digits."""
+    value = text[start:end]
+    digits = re.sub(r"\D", "", value)
+    if labelled(CARD_LABEL)(text, start, end):
+        return True
+    if len(digits) == 16:
+        # Typed in groups, a wrong digit is a typo in a real card. Four years in
+        # a row (2023 2024 …) are grouped the same way, hence the first digit.
+        typed = " " in value or "-" in value
+        return luhn(digits) or (typed and "\n" not in value and digits[0] in "3456")
+    issued = {15: ("34", "37"), 14: ("30", "36", "38", "39")}.get(
+        len(digits), ("62", "50", "56", "57", "58", "63", "67")
+    )
+    return digits.startswith(issued) and luhn(digits)
+
+
+def ipv6_ok(text: str, start: int, end: int) -> bool:
+    from ipaddress import AddressValueError, IPv6Address
+
+    try:
+        address = IPv6Address(text[start:end])
+    except AddressValueError:
+        return False
+    return not (address.is_loopback or address.is_unspecified)
+
+
+def not_a_diff_line(text: str, start: int, end: int) -> bool:
+    """``+1735689600`` at the start of a line is an added line, not a number."""
+    return grouped(text, start, end) or (start > 0 and text[start - 1] != "\n")
+
+
 def grouped(text: str, start: int, end: int) -> bool:
     """The writer separated the digits into groups, as people do for ids."""
     return any(char in " -./" for char in text[start:end])

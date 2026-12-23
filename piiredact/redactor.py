@@ -5,8 +5,9 @@ Layer order is deliberate, cheapest and most certain first:
 1. **token pre-claim** — regions already holding a token are frozen, which is
    what makes the whole operation idempotent and safe to apply at several
    layers of the same request;
-2. **deterministic rules** (:mod:`.rules` + :mod:`.lang`) — structured PII for
-   the selected languages. What they find is learned immediately;
+2. **deterministic rules** (:mod:`.rules` + :mod:`.lang`) — credentials, and
+   structured PII for the selected languages, in the text itself and in what it
+   encodes (:mod:`.decode`). What they find is learned immediately;
 3. **literal gazetteer** (:mod:`.matcher`) — every value ever tokenised,
    including the ones step 2 found a moment ago, plus the user's terms file;
 4. **statistical NER** (:mod:`.ner`) — opt-in, deadline-guarded, and its finds
@@ -27,17 +28,19 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from .cache import LruCache
 from .config import Settings, load_settings
+from .decode import Decoded, blobs, is_opaque, to_original, written_forms
 from .lang import build_rules
+from .lang.common import PERSON_FIELDS
 from .matcher import LiteralMatcher, parse_terms_file
 from .ner import NerBackend
 from .normalize import content_hash
 from .rules import BARE_TOKEN_RE, TOKEN_RE, Rule, rule_spans, token_spans
 from .textview import TextView
-from .types import RedactionResult, Span, resolve_overlaps
+from .types import RedactionResult, Span, merge_overlaps
 from .vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -77,6 +80,13 @@ def _is_binary(node: Dict[Any, Any]) -> bool:
     return any(_BINARY_MIME_RE.match(str(node.get(key, ""))) for key in _MIME_KEYS)
 
 
+#: Keys that say what their value is, when the value alone does not.
+_TELLING_KEY_RE = re.compile(
+    rf"pass|pwd|mdp|secret|token|key|cl[ée]|jeton|phone|t[ée]l|mobile|fax|otp|pin|cv[cv]|{PERSON_FIELDS}",
+    re.I,
+)
+_FIELD_CHARS = 300
+
 #: Integers shorter than this cannot be an account, card or national number.
 _MIN_NUMBER_DIGITS = 9
 
@@ -88,6 +98,27 @@ def truncation_notice(languages: Sequence[str]) -> str:
         if notice:
             return notice
     return TRUNCATION_NOTICES["en"]
+
+
+class _Encoded(NamedTuple):
+    """Something the text says in another form, and where it says it."""
+
+    text: str
+    chain: Tuple[Decoded, ...]
+    #: Set for a base64 or hexadecimal run: any hit inside masks all of it.
+    whole: Optional[Tuple[int, int]]
+    hits: Tuple[Span, ...]
+
+    def spans(self, matcher: LiteralMatcher, text: str, wanted: frozenset) -> List[Span]:
+        """Known values in the decoded text, placed in the original."""
+        return self.place(matcher.spans(self.text, token_spans(self.text), wanted), text)
+
+    def place(self, hits: Sequence[Span], text: str) -> List[Span]:
+        placed = []
+        for hit in hits[:1] if self.whole else hits:
+            start, end = self.whole or to_original(self.chain, hit.start, hit.end)
+            placed.append(Span(start, end, hit.entity_type, text[start:end], hit.origin))
+        return placed
 
 
 class Redactor:
@@ -113,7 +144,7 @@ class Redactor:
         self._redact_cache: LruCache[Tuple[str, Tuple[Span, ...], Dict[str, str], bool]] = (
             LruCache(self.settings.cache_entries)
         )
-        self._rule_cache: LruCache[Tuple[Span, ...]] = LruCache(self.settings.cache_entries)
+        self._rule_cache: LruCache[Tuple[Tuple[Span, ...], Tuple[_Encoded, ...]]] = LruCache(self.settings.cache_entries)
         self._index_lock = threading.Lock()
         self._index_epoch = -1
         self._index_row = 0
@@ -193,7 +224,7 @@ class Redactor:
         self,
         text: str,
         session: Optional[str] = None,
-        accept: Optional[Callable[[str], bool]] = None,
+        accept: Optional[Callable[[str, str], bool]] = None,
     ) -> str:
         """Put the real values back. Unknown tokens are left untouched.
 
@@ -212,7 +243,7 @@ class Redactor:
             value = self.vault.value_for(token)
             if value is None or not self.vault.may_restore(session, token):
                 return None
-            if accept is not None and not accept(value):
+            if accept is not None and not accept(token, value):
                 return None
             return value
 
@@ -248,7 +279,7 @@ class Redactor:
             out: Dict[Any, Any] = {}
             count = 0
             for key, value in obj.items():
-                if key in _BLOB_KEYS and _is_binary(obj):
+                if key in _BLOB_KEYS and _is_binary(obj) and is_opaque(value):
                     out[key] = value
                     continue
                 new_key = key
@@ -259,6 +290,9 @@ class Redactor:
                         count += len(result.spans)
                         while new_key in out:   # two spellings of one value
                             new_key += "+"
+                if isinstance(value, str) and isinstance(key, str) and _TELLING_KEY_RE.search(key):
+                    value, n = self._redact_field(key, value, deadline_ms, session)
+                    count += n
                 new_value, n = self.redact_obj(value, deadline_ms, session)
                 out[new_key] = new_value
                 count += n
@@ -277,6 +311,18 @@ class Redactor:
                 if result.spans:
                     return result.text, len(result.spans)
         return obj, 0
+
+    def _redact_field(
+        self, key: str, value: str, deadline_ms: Optional[int], session: Optional[str]
+    ) -> Tuple[str, int]:
+        """Check *value* next to its key: alone, ``Gx4-plum`` is just a word."""
+        if not value or len(value) > _FIELD_CHARS or '"' in value or "\n" in value:
+            return value, 0
+        prefix = f'{key}: "'
+        result = self.redact(f'{prefix}{value}"', deadline_ms=deadline_ms, session=session)
+        if not result.spans or not result.text.startswith(prefix):
+            return value, 0
+        return result.text[len(prefix):-1], len(result.spans)
 
     def redact_payload(
         self,
@@ -309,7 +355,7 @@ class Redactor:
         self,
         obj: Any,
         session: Optional[str] = None,
-        accept: Optional[Callable[[str], bool]] = None,
+        accept: Optional[Callable[[str, str], bool]] = None,
     ) -> Any:
         """Recursively restore tokens inside a JSON-like structure."""
         if isinstance(obj, str):
@@ -345,13 +391,11 @@ class Redactor:
         text = view.text
 
         # 1-2. Tokens are frozen, then rules run. Neither depends on the vault.
-        by_rule = self._rule_cache.get(0, digest)
-        if by_rule is None:
-            claimed = token_spans(text)
-            by_rule = tuple(
-                resolve_overlaps(rule_spans(text, wanted, claimed, self.rules))
-            )
-            self._rule_cache.put(0, digest, by_rule)
+        scan = self._rule_cache.get(0, digest)
+        if scan is None:
+            scan = self._scan(text)
+            self._rule_cache.put(0, digest, scan)
+        by_rule, encoded = scan
         collected = list(by_rule)
 
         # 3. Learn those values, then look for every known value — so a bare
@@ -362,6 +406,8 @@ class Redactor:
         claimed = token_spans(text)
         claimed.extend(by_rule)
         collected.extend(self.matcher.spans(text, claimed, wanted))
+        for form in encoded:
+            collected.extend(form.spans(self.matcher, text, wanted))
 
         # 4. Optional NER, last and strictly budget-gated.
         if (
@@ -377,7 +423,24 @@ class Redactor:
                 generation = self._sync_index()
                 collected.extend(self.matcher.spans(text, claimed, wanted))
 
-        return resolve_overlaps(collected), generation
+        return merge_overlaps(collected, text), generation
+
+    def _scan(self, text: str) -> Tuple[Tuple[Span, ...], Tuple["_Encoded", ...]]:
+        """Everything the rules find: in the text, and in what it encodes."""
+        wanted = self.settings.types
+        plain = rule_spans(text, wanted, token_spans(text), self.rules)
+        encoded: List[_Encoded] = []
+        for chain in written_forms(text):
+            decoded = chain[-1].text
+            hits = rule_spans(decoded, wanted, token_spans(decoded), self.rules)
+            encoded.append(_Encoded(decoded, chain, None, tuple(hits)))
+        for start, end, content in blobs(text):
+            hits = rule_spans(content, wanted, token_spans(content), self.rules)
+            encoded.append(_Encoded(content, (), (start, end), tuple(hits)))
+        found = list(plain)
+        for form in encoded:
+            found.extend(form.place(form.hits, text))
+        return tuple(merge_overlaps(found, text)), tuple(encoded)
 
     def _sync_index(self) -> int:
         """Bring the gazetteer up to date; returns the generation it reflects."""

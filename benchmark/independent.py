@@ -1,8 +1,8 @@
 """Recall on a dataset that this project did not write, next to Presidio.
 
-    uv run python benchmark/independent.py                      # pii-redact only
-    uv run --python 3.12 --with presidio-analyzer --with pip \
-        python benchmark/independent.py --presidio              # both, ~1 minute
+    uv run python benchmark/independent.py      # add --presidio to compare
+
+``benchmark/README.md`` says how to install Presidio for the comparison.
 
 The data is Microsoft's own synthetic evaluation set (presidio-research, MIT):
 1,500 sentences, mostly English, with names, addresses and phone formats from

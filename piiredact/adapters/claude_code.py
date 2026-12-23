@@ -12,7 +12,12 @@ the hook answers with JSON on stdout.
                          of a *failed* call (block mode ends the turn instead)
 ``UserPromptSubmit``     Warn, or refuse in block mode and offer a masked copy:
                          this event cannot rewrite the prompt
+``MessageDisplay``       Real values on the user's screen, and only there: the
+                         transcript and the model keep the tokens
 =======================  ====================================================
+
+The two things Claude Code lets nobody rewrite, typed prompts and failed tools,
+are covered by the proxy (:mod:`.proxy`), which sees the whole request.
 
 :func:`run` is what the hook command executes. It answers safely whatever
 happens, a broken configuration included: a tool output that could not be
@@ -180,9 +185,16 @@ def _user_prompt_submit(event: Dict[str, Any]) -> Dict[str, Any]:
     return {"systemMessage": _PROMPT_WARNING}
 
 
+def _message_display(event: Dict[str, Any]) -> Dict[str, Any]:
+    delta = str(event.get("delta") or "")   # whole lines, so no token is cut
+    shown = get_redactor().restore(delta, _session(event))
+    return _hook_output("MessageDisplay", displayContent=shown) if shown != delta else {}
+
+
 _HANDLERS = {
     "PreToolUse": _pre_tool_use,
     "PostToolUse": _post_tool_use,
     "PostToolUseFailure": _post_tool_use_failure,
     "UserPromptSubmit": _user_prompt_submit,
+    "MessageDisplay": _message_display,
 }

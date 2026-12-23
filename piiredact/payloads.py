@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .decode import is_opaque
 from .policy import is_command_key, should_restore_args
 from .redactor import WITHHELD
 
@@ -158,6 +159,9 @@ def redact_request(
     return (out, walker.count) if walker.count else (request, 0)
 
 
+_NO_BRACKETS = str.maketrans("", "", "[]")
+
+
 class _Walker:
     def __init__(self, redactor: Any, session: Optional[str]) -> None:
         self.redactor = redactor
@@ -176,9 +180,12 @@ class _Walker:
             return node
         out: Dict[str, Any] = {}
         for key, value in node.items():
-            if key in PROTOCOL_KEYS and not isinstance(value, (dict, list)):
+            if key == "name" and "role" in node and isinstance(value, str):
+                # Who is speaking. Providers accept no brackets in there.
+                out[key] = str(self.data(value)).translate(_NO_BRACKETS)
+            elif key in PROTOCOL_KEYS and not isinstance(value, (dict, list)):
                 out[key] = value
-            elif key == "data" and _is_media(node):
+            elif key == "data" and _is_media(node) and is_opaque(value):
                 out[key] = value
             elif key in _DATA_KEYS and (kind in _CALL_TYPES or key != "input"):
                 out[key] = self.data(value)
@@ -188,7 +195,7 @@ class _Walker:
 
     def data(self, value: Any) -> Any:
         """Redact a value in which every string, key and number is content."""
-        if isinstance(value, str) and value[:5] == "data:" and ";base64," in value[:100]:
+        if isinstance(value, str) and value[:5] == "data:" and is_opaque(value):
             return value
         try:
             new_value, count = self.redactor.redact_obj(value, session=self.session)
@@ -207,7 +214,13 @@ def _is_media(node: Dict[str, Any]) -> bool:
     return any(key in node for key in ("media_type", "mime_type", "mimeType", "format"))
 
 
-def restore_args(redactor: Any, args: Any, session: Optional[str] = None) -> Tuple[Any, bool]:
+#: ``(token, value) -> may it be restored here?``
+Accept = Callable[[str, str], bool]
+
+
+def restore_args(
+    redactor: Any, args: Any, session: Optional[str] = None, accept: Optional[Accept] = None
+) -> Tuple[Any, bool]:
     """De-pseudonymise tool arguments. Returns ``(new_args, changed)``.
 
     Every field is eligible: only an exact token is ever replaced, and no
@@ -215,21 +228,21 @@ def restore_args(redactor: Any, args: Any, session: Optional[str] = None) -> Tup
     shell would interpret stays a token: the value comes from a document, and a
     document must not get to run ``$(...)`` through the agent.
     """
+
+    def inert(token: str, value: str) -> bool:
+        return _SHELL_ACTIVE_RE.search(value) is None and (accept is None or accept(token, value))
+
     if not isinstance(args, dict):
-        restored = redactor.restore_obj(args, session)
+        restored = redactor.restore_obj(args, session, accept)
     else:
-        restored = {}
-        for key, value in args.items():
-            safe_only = _shell_inert if is_command_key(key) else None
-            restored[key] = redactor.restore_obj(value, session, accept=safe_only)
+        restored = {
+            key: redactor.restore_obj(value, session, inert if is_command_key(key) else accept)
+            for key, value in args.items()
+        }
     return restored, restored != args
 
 
 _SHELL_ACTIVE_RE = re.compile(r"[`$\\;&|<>\"\n\r]")
-
-
-def _shell_inert(value: str) -> bool:
-    return _SHELL_ACTIVE_RE.search(value) is None
 
 
 def redact_egress_args(
@@ -286,7 +299,11 @@ def _redact_command(redactor: Any, command: str, session: Optional[str]) -> Tupl
 
 
 def prepare_args(
-    redactor: Any, tool: str, args: Any, session: Optional[str] = None
+    redactor: Any,
+    tool: str,
+    args: Any,
+    session: Optional[str] = None,
+    accept: Optional[Accept] = None,
 ) -> Tuple[Any, bool, bool]:
     """What *tool* should really be called with: ``(args, changed, egress)``.
 
@@ -299,7 +316,7 @@ def prepare_args(
     if should_restore_args(tool, *scope, args=args):
         if not settings.restore_tool_args:
             return args, False, False
-        restored, changed = restore_args(redactor, args, session)
+        restored, changed = restore_args(redactor, args, session, accept)
         # Judge the command again now that its values are visible: a token may
         # have been hiding a URL.
         if not changed or should_restore_args(tool, *scope, args=restored):

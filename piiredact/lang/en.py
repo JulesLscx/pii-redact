@@ -102,6 +102,10 @@ RULES: Tuple[Rule, ...] = (
             r"((?-i:(?=[A-Z0-9\-]*\d)[A-Z0-9][A-Z0-9\-]{5,19}))(?!\w)",
             re.I,
         ),
+        labels=(
+            "account", "acct", "customer", "client", "policy", "contract", "member",
+            "patient", "invoice", "ref", "case", "file",
+        ),
         group=1,
         priority=Priority.STRUCTURED,
         lang=LANG,
@@ -121,7 +125,7 @@ RULES: Tuple[Rule, ...] = (
         EntityType.PHONE,
         # UK numbers in national (0…) or international (+44…) form.
         compile_pattern(
-            r"(?<![0-9a-fA-F+])(?:\+44\s?(?:\(0\)\s?)?|0)(?:\d[ \-]?){9,10}(?![0-9a-fA-F])"
+            r"(?<![0-9a-fA-F+])(?:\+44\s?(?:\(0\)\s?)?|0(?=[ \-]?[1-9]))(?:\d[ \-]?){9,10}(?![0-9a-fA-F])"
         ),
         priority=Priority.CONTACT,
         lang=LANG,

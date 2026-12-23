@@ -19,11 +19,12 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ..rules import Rule, order_rules
 
-#: Packs shipped with the project. Keep ``fr`` first: it is the default — this
-#: plugin's primary user and its whole leak corpus are French.
+#: Packs shipped with the project.
 BUILTIN_LANGUAGES: Tuple[str, ...] = ("fr", "en")
 
-DEFAULT_LANGUAGE = "fr"
+#: All of them: people paste documents in a language they never configured, and a
+#: pack that stays off is a leak nobody is told about.
+DEFAULT_LANGUAGES: Tuple[str, ...] = BUILTIN_LANGUAGES
 
 _CACHE: Dict[str, ModuleType] = {}
 
@@ -53,20 +54,20 @@ def load_pack(code: str) -> ModuleType:
 def normalise_languages(codes: Optional[Iterable[str]]) -> Tuple[str, ...]:
     """Validate and de-duplicate a language list, preserving order."""
     if not codes:
-        return (DEFAULT_LANGUAGE,)
+        return DEFAULT_LANGUAGES
     out: List[str] = []
     for code in codes:
         pack = load_pack(code)
         if pack.LANG not in out:
             out.append(pack.LANG)
-    return tuple(out) or (DEFAULT_LANGUAGE,)
+    return tuple(out) or DEFAULT_LANGUAGES
 
 
 def build_rules(codes: Sequence[str]) -> Tuple[Rule, ...]:
-    """Compose the active rule set: neutral pack + every selected language."""
-    from . import common
+    """Compose the active rule set: neutral packs + every selected language."""
+    from . import common, secrets
 
-    rules: List[Rule] = list(common.RULES)
+    rules: List[Rule] = [*secrets.RULES, *common.RULES]
     for code in normalise_languages(codes):
         rules.extend(load_pack(code).RULES)
     return order_rules(rules)
