@@ -70,6 +70,7 @@ RULES: Tuple[Rule, ...] = (
         ),
         # Ungrouped, thirteen digits are also a timestamp in milliseconds.
         check=any_of(grouped, checksum(nir_ok), labelled(NIR_LABEL)),
+        digits=6,   # not 13: the letter in Corsican numbers cuts them in two
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -79,6 +80,7 @@ RULES: Tuple[Rule, ...] = (
         # fragment of a 16-digit card number.
         compile_pattern(r"(?<!\d)\d{3}[ ]\d{3}[ ]\d{3}[ ]\d{5}(?!\d)|(?<!\d)\d{14}(?!\d)"),
         check=any_of(grouped, checksum(siret_ok), labelled(SIRET_LABEL)),
+        digits=14,
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -86,6 +88,7 @@ RULES: Tuple[Rule, ...] = (
         EntityType.TAX_ID,
         # French intra-EU VAT number.
         compile_pattern(r"(?<!\w)FR[ ]?[0-9A-Z]{2}[ ]?\d{3}[ ]?\d{3}[ ]?\d{3}(?!\w)"),
+        digits=9,
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -139,12 +142,14 @@ RULES: Tuple[Rule, ...] = (
             r"(?<![0-9a-fA-F+])(?:(?:\+|00)33[ .\-]?(?:\(0\)[ ]?)?|0)"
             r"[1-9](?:[ .\-]?\d{2}){4}(?![0-9a-fA-F])"
         ),
+        digits=10,
         priority=Priority.CONTACT,
         lang=LANG,
     ),
     Rule(
         EntityType.PLATE,
         compile_pattern(r"(?<![A-Z0-9\-])[A-Z]{2}-\d{3}-[A-Z]{2}(?!\w)"),
+        digits=3,
         priority=Priority.CONTACT,
         lang=LANG,
     ),
@@ -160,6 +165,7 @@ RULES: Tuple[Rule, ...] = (
             r"[^\n,;\"']{2,60}?(?=\s*(?:,|;|\n|$))",
             re.I,
         ),
+        digits=1,
         priority=Priority.ADDRESS,
         lang=LANG,
     ),
@@ -179,6 +185,10 @@ RULES: Tuple[Rule, ...] = (
             r"[ée]metteur|locataire|patient|[ée]l[èe]ve|contact)"
             rf"\s*[:\-—]\s*({_NAME_CHAIN})(?!\w)",
             re.I,
+        ),
+        labels=(
+            "nom", "titulaire", "ficiaire", "destinataire", "diteur", "sign", "metteur",
+            "locataire", "patient", "lève", "leve", "contact",
         ),
         group=1,
         priority=Priority.NAME,
@@ -218,6 +228,7 @@ RULES: Tuple[Rule, ...] = (
             rf"|(?<!\w)\d{{1,2}}(?:er)?\s+(?:{_MONTHS})\s+\d{{4}}(?!\d)",
             re.I,
         ),
+        digits=4,
         priority=Priority.QUASI,
         lang=LANG,
     ),
@@ -229,6 +240,7 @@ RULES: Tuple[Rule, ...] = (
         # could be read as a postal code, splitting the token and making it
         # unreadable for the model.
         compile_pattern(r"(?<![\w-])\d{5}(?![\w-])"),
+        digits=5,
         priority=Priority.GENERIC,
         lang=LANG,
         check=any_of(labelled(POSTAL_LABEL), _before_town),

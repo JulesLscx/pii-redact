@@ -68,6 +68,7 @@ RULES: Tuple[Rule, ...] = (
         # ranges, which is what keeps ordinary "123-45-6789"-shaped reference
         # numbers from being swept up.
         compile_pattern(r"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)"),
+        digits=9,
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -78,6 +79,7 @@ RULES: Tuple[Rule, ...] = (
             r"(?<!\w)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]\s?"
             r"\d{2}\s?\d{2}\s?\d{2}\s?[A-D]?(?!\w)"
         ),
+        digits=6,
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -85,6 +87,7 @@ RULES: Tuple[Rule, ...] = (
         EntityType.TAX_ID,
         # US Employer Identification Number.
         compile_pattern(r"(?<!\d)\d{2}-\d{7}(?!\d)"),
+        digits=9,
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -118,6 +121,7 @@ RULES: Tuple[Rule, ...] = (
             r"(?<![0-9a-fA-F+])(?:\+1[ .\-]?)?\(?\d{3}\)?[ .\-]\d{3}[ .\-]\d{4}(?!\d)"
             r"|(?<![\d+])\+1\d{10}(?!\d)"
         ),
+        digits=10,
         priority=Priority.CONTACT,
         lang=LANG,
     ),
@@ -127,6 +131,7 @@ RULES: Tuple[Rule, ...] = (
         compile_pattern(
             r"(?<![0-9a-fA-F+])(?:\+44\s?(?:\(0\)\s?)?|0(?=[ \-]?[1-9]))(?:\d[ \-]?){9,10}(?![0-9a-fA-F])"
         ),
+        digits=10,
         priority=Priority.CONTACT,
         lang=LANG,
     ),
@@ -134,6 +139,7 @@ RULES: Tuple[Rule, ...] = (
         EntityType.PLATE,
         # UK current-style registration.
         compile_pattern(r"(?<![A-Z0-9\-])[A-Z]{2}\d{2}\s?[A-Z]{3}(?!\w)"),
+        digits=2,
         priority=Priority.CONTACT,
         lang=LANG,
     ),
@@ -145,6 +151,7 @@ RULES: Tuple[Rule, ...] = (
             rf"(?:{_STREET_TYPES})"
             rf"(?:\s+(?:Apt|Apartment|Suite|Ste|Unit|Floor|Fl|#)\s*[\w\-]+)?(?!\w)"
         ),
+        digits=1,
         priority=Priority.ADDRESS,
         lang=LANG,
     ),
@@ -176,6 +183,10 @@ RULES: Tuple[Rule, ...] = (
             r"signed|attn|contact)\s*[:\-—]\s*"
             rf"({_NAME_CHAIN})(?!\w)",
             re.I,
+        ),
+        labels=(
+            "name", "holder", "beneficiary", "recipient", "sender", "customer", "client",
+            "patient", "employee", "student", "signed", "attn", "contact",
         ),
         group=1,
         priority=Priority.NAME,
@@ -211,6 +222,7 @@ RULES: Tuple[Rule, ...] = (
             rf"|(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{_MONTHS})\.?,?\s+\d{{4}}(?!\d)",
             re.I,
         ),
+        digits=4,
         priority=Priority.QUASI,
         lang=LANG,
     ),

@@ -30,6 +30,13 @@ _ISSUED = (
     r"|AGE-SECRET-KEY-1[0-9A-Z]{40,}"
 )
 
+#: One of these is in every key above. To be kept in step with it.
+_ISSUED_PREFIXES = (
+    "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "k_live_", "k_test_",
+    "whsec_", "xox", "xapp-", "AKIA", "ASIA", "AIza", "ya29.", "GOCSPX-", "npm_", "pypi-", "hf_",
+    "dop_v1_", "SG.", "shpat_", "shpca_", "shppa_", "shpss_", "AGE-SECRET-KEY-1",
+)
+
 _PASSWORD = (
     r"pass(?:word|wd|phrase|code)|pwd|mot[ _]de[ _]passe|mdp|(?<![a-z])(?:pass|pw)(?![a-z])"
 )
@@ -125,7 +132,7 @@ RULES: Tuple[Rule, ...] = (
         r"(?:[^\-]|-(?!----))*(?:-----END [A-Z0-9 ]{0,40}-----)?",
         group=0, flags=0, needs=("PRIVATE KEY",),
     ),
-    _rule(rf"(?<![\w\-])(?:{_ISSUED})(?![\w])", group=0, flags=0),
+    _rule(rf"(?<![\w\-])(?:{_ISSUED})(?![\w])", group=0, flags=0, needs=_ISSUED_PREFIXES),
     _rule(r"(?<![\w\-])eyJ[\w\-]{8,}\.[\w\-]{8,}\.[\w\-]*", group=0, flags=0, needs=("eyJ",)),
     _rule(r"(?<!\w)(?:bearer|basic)[ \t]+([\w.~+/=\-]{12,})", check=_key,
           labels=("bearer", "basic")),

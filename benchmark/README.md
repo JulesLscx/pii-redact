@@ -54,4 +54,4 @@ that knows this project.
   60% of a value in one piece is a leak.
 
 `results/` holds the recorded runs: `1-original` (commit `c13f59b`), `2-bugs-fixed`, and
-`3-features`.
+`3-features`. The `speed-*` files were measured one after the other on the same Mac.

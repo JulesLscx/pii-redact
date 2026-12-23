@@ -292,3 +292,40 @@ def test_the_filter_ignores_its_own_records(red) -> None:
     record = logging.makeLogRecord({"msg": "x"})
     item._busy.on = True
     assert item.filter(record) is True
+
+
+# -- skipping rules that cannot match -----------------------------------------
+
+
+def test_skipping_a_rule_never_changes_what_it_finds():
+    """``needs``, ``labels`` and ``digits`` save time; they may not lose a match."""
+    from dataclasses import replace
+    from pathlib import Path
+
+    from piiredact.lang import build_rules
+
+    lines = (Path(__file__).parent.parent / "benchmark" / "dataset.jsonl").read_text("utf-8")
+    texts = [json.dumps(json.loads(line), ensure_ascii=False) for line in lines.splitlines()]
+    texts += [
+        # The shortest form of each number, and every separator its rule allows.
+        "1 85 05 2A 123 456", "185052B123456", "123 456 789 01234", "12345678901234",
+        "FR 1A 123 456 789", "0612345678", "06.12.34.56.78", "+33 (0)6 12 34 56 78",
+        "0033612345678", "AB-123-CD", "3 bis rue Haute", "1/2/26", "3 mars 2026", "69007 Lyon",
+        "123-45-6789", "AB 12 34 56 C", "AB123456", "12-3456789", "(415) 555-0100",
+        "+1 415.555.0100", "+14155550100", "020 7946 0958", "+44 (0)20 7946 0958", "AB12 CDE",
+        "1 Main Street", "2026-12-23", "March 3, 2026", "4111 1111 1111 1111",
+        "4111\r\n1111\r\n1111\r\n1111", "4111/1111/1111/1111", "3782 822463 10005", "501800000009",
+        "+4 1234567", "+49 (0)30 123456", "0041 44 668 18 00", "1.2.3.4",
+        "GB82 WEST 1234 5698 7654 32", "Élève : Zoé Martin", "Attn: Jane Doe",
+        "ghs_" + "a1" * 12, "rk_live_" + "a1" * 10, "shpss_" + "a1" * 14, "SG." + "a" * 16 + "." + "b" * 16,
+    ]
+    matched = set()
+    for number, rule in enumerate(build_rules(("fr", "en"))):
+        always = replace(rule, needs=(), labels=(), digits=0)
+        for text in texts:
+            expected = list(always.finditer(text))
+            assert list(rule.finditer(text)) == expected, (rule.entity_type, text)
+            if expected:
+                matched.add(number)
+        if rule.digits:
+            assert number in matched, f"no example for {rule.pattern.pattern}"

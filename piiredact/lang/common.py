@@ -90,6 +90,7 @@ RULES: Tuple[Rule, ...] = (
             re.I,
         ),
         check=any_of(checksum(iban_ok), labelled(IBAN_LABEL), _printed_iban),
+        digits=2,
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -115,6 +116,7 @@ RULES: Tuple[Rule, ...] = (
             r"|(?<!\d)(?<!\d[.\-/])3\d{3}[ \-]\d{6}[ \-]\d{4,5}(?![.\-/]?\d)"
             r"|(?<![\w.\-])\d{12,19}(?![\w\-]|\.\d)"
         ),
+        digits=12,
         priority=Priority.STRUCTURED,
         lang=LANG,
         check=card_ok,
@@ -128,6 +130,7 @@ RULES: Tuple[Rule, ...] = (
             r"(?<![\w+])(?:\+|00(?=[1-9]\d{0,2}[ .\-]))[1-9]\d{0,2}[ .\-]?"
             r"(?:\(\d{1,4}\)[ .\-]?)?\d(?:[ .\-/]?\d){6,12}(?!\w|,\d+ @@)"
         ),
+        digits=8,
         priority=Priority.CONTACT + 1,
         lang=LANG,
         check=not_a_diff_line,
@@ -154,6 +157,7 @@ RULES: Tuple[Rule, ...] = (
             r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)\.){3}"
             r"(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)(?![\w.])"
         ),
+        digits=4,
         priority=Priority.QUASI,
         lang=LANG,
     ),

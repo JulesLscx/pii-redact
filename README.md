@@ -82,7 +82,8 @@ all leaks". The dataset was frozen before the features of the last row were writ
 the five failures are listed under [Limitations](#limitations).
 
 **A dataset we did not write**: 1,500 sentences by the authors of Microsoft Presidio, next
-to Presidio with its default settings. Share of values that were completely masked:
+to Presidio with its default settings (ours: the `strict` profile, which adds IP addresses).
+Share of values that were completely masked:
 
 | | pii-redact | Presidio |
 |---|---|---|
@@ -104,17 +105,21 @@ seen. pii-redact recognises a name when something says it is one (`Mrs Lopez`,
 `Patient: …`, a `first_name` field), then finds it everywhere. It also handles what happens
 around detection: restoring, tool calls, sessions, logs.
 
-**Cost**, on one machine, original version → now:
+**Cost**, on one machine (Python 3.15, Apple silicon), original version → now:
 
 | | before | now |
 |---|---|---|
-| 4 KB of new text | 3.0 ms | 3.6 ms |
-| same, with 5,000 known values | 23 ms | 5.2 ms |
-| 400 KB of history, already seen | 0.4 ms | 1.1 ms |
-| same history after one new value was learned | 300 ms | 21 ms |
-| 400 KB of history, first time | 301 ms | 583 ms |
-| 60 KB of text built to slow the rules down | 9,443 ms | 150 ms |
-| one Claude Code hook, whole process | 93 ms | 97 ms |
+| 4 KB of new text | 3.7 ms | 2.4 ms |
+| same, with 5,000 known values | 33 ms | 2.6 ms |
+| 400 KB of history, already seen | 0.4 ms | 0.7 ms |
+| same history after one new value was learned | 389 ms | 14 ms |
+| 400 KB of plain history, first time | 372 ms | 251 ms |
+| 320 KB of source code, first time | 497 ms | **852 ms** |
+| 60 KB of text built to slow the rules down | 9,229 ms | 124 ms |
+| one Claude Code hook, whole process | 80 ms | 94 ms |
+
+Source code is the slow case: it is full of words like `name`, `key` and `file`, which
+wake up most of the rules. That is about 11 ms per 4 KB, paid once per text.
 
 ```bash
 uv run python benchmark/speed.py

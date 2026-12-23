@@ -61,6 +61,18 @@ def _lower(text: str) -> str:
     return text.lower()
 
 
+#: Digits as people group them: ``06 12 34``, ``(415) 555-0100``, ``4111/1111``.
+_DIGITS_RE = re.compile(r"\d+(?:[\s.\-/()+]+\d+)*")
+
+
+@lru_cache(maxsize=2)
+def _longest_number(text: str) -> int:
+    """How many digits the longest number of *text* has, separators aside."""
+    return max(
+        (sum(map(str.isdecimal, run)) for run in _DIGITS_RE.findall(text)), default=0
+    )
+
+
 @dataclass(frozen=True)
 class Rule:
     """One deterministic detector.
@@ -82,11 +94,16 @@ class Rule:
     needs: Tuple[str, ...] = ()
     #: The same in lower case, for the labels a rule is anchored on.
     labels: Tuple[str, ...] = ()
+    #: Fewest digits a match can hold in a row, separators aside. A card number
+    #: cannot hide in a text whose longest number is a date.
+    digits: int = 0
     #: Last word on an ambiguous shape: a checksum, a label nearby.
     check: Optional[Check] = None
 
     def finditer(self, text: str) -> Iterator[Tuple[int, int, str]]:
         if self.needs and not any(needle in text for needle in self.needs):
+            return
+        if self.digits > _longest_number(text):
             return
         if self.labels:
             lowered = _lower(text)

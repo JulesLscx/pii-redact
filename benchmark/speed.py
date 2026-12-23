@@ -70,6 +70,15 @@ def main() -> None:
     red.redact("mail new@example.fr")
     out["same history after learning one value"] = ms(lambda: [red.redact(h) for h in history])
 
+    # Code and documentation are the slow case: labels and numbers everywhere.
+    files = [*sorted((ROOT / "piiredact").rglob("*.py")), *sorted((ROOT / "docs").glob("*.md")),
+             *sorted((ROOT / "tests").glob("*.py"))]
+    source = "".join(file.read_text("utf-8") for file in files)[: 80 * 4096]
+    pages = [source[i:i + 4096] for i in range(0, len(source), 4096)]
+    red = fresh()
+    out[f"{len(pages)} x 4 KB of this repository's code, first time"] = ms(
+        lambda: [red.redact(p) for p in pages])
+
     hostile = {"a: ": "a:" * 30000, "a.": "a." * 30000, "digits": "9" * 60000, "1 rue": "1 rue " * 10000}
     out["worst of 4 hostile texts, 60 KB"] = max(ms(lambda: fresh().redact(t)) for t in hostile.values())
 
