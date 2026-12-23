@@ -5,24 +5,25 @@ Layer order is deliberate, cheapest and most certain first:
 1. **token pre-claim** — regions already holding a token are frozen, which is
    what makes the whole operation idempotent and safe to apply at several
    layers of the same request;
-2. **deterministic rules** (:mod:`.rules` + :mod:`.lang`) — structured PII
-   for the selected languages;
-3. **literal gazetteer** (:mod:`.matcher`) — every value ever tokenised, plus
-   the user's own terms file;
+2. **deterministic rules** (:mod:`.rules` + :mod:`.lang`) — structured PII for
+   the selected languages. What they find is learned immediately;
+3. **literal gazetteer** (:mod:`.matcher`) — every value ever tokenised,
+   including the ones step 2 found a moment ago, plus the user's terms file;
 4. **statistical NER** (:mod:`.ner`) — opt-in, deadline-guarded, and its finds
-   are fed back into layer 3 so it never has to see the same value twice.
+   feed layer 3 so it never has to see the same value twice.
 
-Latency is a hard product requirement (a tool call must not get more than a few
-hundred milliseconds slower), so the orchestrator carries an explicit budget:
-layers 3 and 4 are skipped once the deadline is blown, and oversized input is
-cut with an explicit notice rather than passed through. Skipping *never* means
-"emit the raw text" — the guard fails closed in every branch.
+Layers 1-3 always run: a latency budget must never decide whether a known value
+leaks. They are linear in the size of the text, do not depend on the size of the
+vault, and are cached separately — rule hits depend only on the text, so when a
+new value is learned the history is re-checked against the gazetteer without
+running the rules again.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -34,7 +35,8 @@ from .matcher import LiteralMatcher, parse_terms_file
 from .ner import NerBackend
 from .normalize import content_hash
 from .rules import BARE_TOKEN_RE, TOKEN_RE, Rule, rule_spans, token_spans
-from .types import ClaimSet, RedactionResult, Span, resolve_overlaps
+from .textview import TextView
+from .types import RedactionResult, Span, resolve_overlaps
 from .vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -53,6 +55,18 @@ TRUNCATION_NOTICES = {
         "portion plus petite pour obtenir la suite."
     ),
 }
+
+
+#: What the model reads when redaction itself failed. Sending the raw text
+#: instead would turn any bug or locked database into a leak.
+WITHHELD = "[pii-redact] Content withheld: it could not be checked for personal data."
+
+#: Extra characters scanned past the size limit, so that a value sitting on the
+#: cut is recognised as a whole instead of being sent as an unrecognisable half.
+_CUT_MARGIN = 512
+
+#: Integers shorter than this cannot be an account, card or national number.
+_MIN_NUMBER_DIGITS = 9
 
 
 def truncation_notice(languages: Sequence[str]) -> str:
@@ -84,27 +98,43 @@ class Redactor:
         self.rules: Tuple[Rule, ...] = build_rules(self.settings.languages)
         self.matcher = LiteralMatcher()
         self.ner = NerBackend(self.settings.effective_ner_model)
-        self._redact_cache: LruCache[Tuple[str, Tuple[Span, ...], bool]] = LruCache(
-            self.settings.cache_entries
+        self._redact_cache: LruCache[Tuple[str, Tuple[Span, ...], Dict[str, str], bool]] = (
+            LruCache(self.settings.cache_entries)
         )
+        self._rule_cache: LruCache[Tuple[Span, ...]] = LruCache(self.settings.cache_entries)
+        self._index_lock = threading.Lock()
+        self._index_epoch = -1
+        self._index_row = 0
+        self._index_generation = -1
         self._terms_loaded = False
 
     # -- public API ----------------------------------------------------------
 
-    def redact(self, text: str, deadline_ms: Optional[int] = None) -> RedactionResult:
-        """Replace every detected PII value with its stable token."""
+    def redact(
+        self,
+        text: str,
+        deadline_ms: Optional[int] = None,
+        session: Optional[str] = None,
+    ) -> RedactionResult:
+        """Replace every detected PII value with its stable token.
+
+        *session* names the conversation the result is shown to; only that
+        conversation will be able to :meth:`restore` the tokens.
+        """
         started = time.perf_counter()
         if not text or not self.settings.enabled:
             return RedactionResult(text=text, elapsed_ms=0.0)
 
+        self._load_terms_once()
         digest = content_hash(text)
-        generation = self.vault.generation
-        cached = self._redact_cache.get(generation, digest)
+        cached = self._redact_cache.get(self.vault.generation, digest)
         if cached is not None:
-            redacted, spans, truncated = cached
+            redacted, spans, tokens, truncated = cached
+            self.vault.grant(session, tokens)
             return RedactionResult(
                 text=redacted,
                 spans=list(spans),
+                tokens=dict(tokens),
                 truncated=truncated,
                 elapsed_ms=(time.perf_counter() - started) * 1000,
                 cached=True,
@@ -113,18 +143,25 @@ class Redactor:
         budget = self.settings.budget_ms if deadline_ms is None else deadline_ms
         deadline = started + (budget / 1000.0)
 
-        working, truncated = self._apply_size_guard(text)
-        spans = self._detect(working, deadline)
-        redacted, tokens = self._apply(working, spans)
+        limit = self.settings.max_bytes
+        truncated = 0 < limit < len(text)
+        view = TextView(text[:limit + _CUT_MARGIN] if truncated else text)
+        found, generation = self._detect(view, digest, deadline)
+        spans = [self._to_original(view, span) for span in found]
+        cut = len(view.original)
+        if truncated:
+            straddling = [s.start for s in spans if s.start < limit < s.end]
+            cut = min([limit, *straddling])
+            spans = [span for span in spans if span.end <= cut]
+        redacted, tokens = self._apply(view.original[:cut], spans)
         if truncated:
             redacted += truncation_notice(self.settings.languages)
 
-        # Store under the generation as it stands *after* this pass: detecting
-        # a new value bumps the counter, so keying on the pre-pass generation
-        # would file every entry under a version that is already stale and the
-        # cache would never hit for the documents that matter most.
+        self.vault.grant(session, tokens)
+        # Filed under the generation the gazetteer actually saw: a value learned
+        # by another thread in the meantime must not be masked by this entry.
         self._redact_cache.put(
-            self.vault.generation, digest, (redacted, tuple(spans), truncated)
+            generation, digest, (redacted, tuple(spans), tokens, truncated)
         )
         elapsed = (time.perf_counter() - started) * 1000
         if self.settings.log_counts and spans:
@@ -140,62 +177,88 @@ class Redactor:
             elapsed_ms=elapsed,
         )
 
-    def restore(self, text: str) -> str:
+    def restore(self, text: str, session: Optional[str] = None) -> str:
         """Put the real values back. Unknown tokens are left untouched.
 
         This is the half that preserves functionality: the model reasons over
         tokens, and the user — or the tool about to run — receives real data.
-        An unknown token restores to itself rather than to a placeholder, so a
-        vault that has been rotated degrades to "harmless leftover marker"
-        instead of "corrupted output".
+        A token this *session* was never shown restores to itself, exactly like
+        an unknown one, so a guessed or injected token reveals nothing.
         """
         if not text or not self.settings.enabled:
             return text
 
-        def _from_token(match: "Any") -> str:
-            token = match.group(0)
+        def _value(token: str) -> Optional[str]:
             value = self.vault.value_for(token)
-            return value if value is not None else token
+            if value is None or not self.vault.may_restore(session, token):
+                return None
+            return value
 
-        restored = TOKEN_RE.sub(_from_token, text)
+        def _from_token(match: "Any") -> str:
+            value = _value(match.group(0))
+            return value if value is not None else match.group(0)
 
-        if self.settings.restore_bare_tokens:
+        restored = TOKEN_RE.sub(_from_token, text) if "[" in text else text
+
+        if self.settings.restore_bare_tokens and "_" in restored:
             def _from_bare(match: "Any") -> str:
-                bracketed = f"[{match.group(1)}_{match.group(2)}]"
-                value = self.vault.value_for(bracketed)
+                value = _value(f"[{match.group(1)}_{match.group(2)}]")
                 return value if value is not None else match.group(0)
 
             restored = BARE_TOKEN_RE.sub(_from_bare, restored)
         return restored
 
-    def redact_obj(self, obj: Any, deadline_ms: Optional[int] = None) -> Tuple[Any, int]:
-        """Recursively redact every string in a JSON-like structure.
+    def redact_obj(
+        self,
+        obj: Any,
+        deadline_ms: Optional[int] = None,
+        session: Optional[str] = None,
+    ) -> Tuple[Any, int]:
+        """Recursively redact a JSON-like structure: strings, keys and numbers.
 
         Returns ``(new_obj, span_count)``. Working on the parsed structure
         rather than the serialised blob means a replacement can never straddle
         a quote and corrupt the envelope the host is about to parse.
         """
-        count = 0
         if isinstance(obj, str):
-            result = self.redact(obj, deadline_ms=deadline_ms)
-            return result.text, len(result.spans)
+            return self.redact_payload(obj, deadline_ms=deadline_ms, session=session)
         if isinstance(obj, dict):
             out: Dict[Any, Any] = {}
+            count = 0
             for key, value in obj.items():
-                new_value, n = self.redact_obj(value, deadline_ms=deadline_ms)
-                out[key] = new_value
+                new_key = key
+                if isinstance(key, str):
+                    result = self.redact(key, deadline_ms=deadline_ms, session=session)
+                    if result.spans:
+                        new_key = result.text
+                        count += len(result.spans)
+                        while new_key in out:   # two spellings of one value
+                            new_key += "+"
+                new_value, n = self.redact_obj(value, deadline_ms, session)
+                out[new_key] = new_value
                 count += n
             return out, count
-        if isinstance(obj, list):
+        if isinstance(obj, (list, tuple)):
             items = []
+            count = 0
             for value in obj:
-                new_value, n = self.redact_obj(value, deadline_ms=deadline_ms)
+                new_value, n = self.redact_obj(value, deadline_ms, session)
                 items.append(new_value)
                 count += n
             return items, count
+        if isinstance(obj, int) and not isinstance(obj, bool):
+            if abs(obj) >= 10 ** (_MIN_NUMBER_DIGITS - 1):
+                result = self.redact(str(obj), deadline_ms=deadline_ms, session=session)
+                if result.spans:
+                    return result.text, len(result.spans)
         return obj, 0
 
-    def redact_payload(self, payload: str, deadline_ms: Optional[int] = None) -> Tuple[str, int]:
+    def redact_payload(
+        self,
+        payload: str,
+        deadline_ms: Optional[int] = None,
+        session: Optional[str] = None,
+    ) -> Tuple[str, int]:
         """Redact a string that may or may not be JSON.
 
         Hermes tool results are JSON strings; other hosts hand over raw text.
@@ -207,59 +270,68 @@ class Redactor:
         if stripped[:1] in "{[":
             try:
                 parsed = json.loads(payload)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 parsed = None
-            if parsed is not None:
-                redacted, count = self.redact_obj(parsed, deadline_ms=deadline_ms)
+            if isinstance(parsed, (dict, list)):
+                redacted, count = self.redact_obj(parsed, deadline_ms, session)
                 if count == 0:
                     return payload, 0
                 return json.dumps(redacted, ensure_ascii=False), count
-        result = self.redact(payload, deadline_ms=deadline_ms)
-        return result.text, len(result.spans)
+        result = self.redact(payload, deadline_ms=deadline_ms, session=session)
+        return result.text, len(result.spans) + int(result.truncated)
 
-    def restore_obj(self, obj: Any) -> Any:
+    def restore_obj(self, obj: Any, session: Optional[str] = None) -> Any:
         """Recursively restore tokens inside a JSON-like structure."""
         if isinstance(obj, str):
-            return self.restore(obj)
+            return self.restore(obj, session)
         if isinstance(obj, dict):
-            return {key: self.restore_obj(value) for key, value in obj.items()}
+            return {
+                self.restore(key, session) if isinstance(key, str) else key:
+                self.restore_obj(value, session)
+                for key, value in obj.items()
+            }
         if isinstance(obj, list):
-            return [self.restore_obj(value) for value in obj]
+            return [self.restore_obj(value, session) for value in obj]
         return obj
 
     def learn(self, entity_type: str, value: str) -> str:
         """Register a value manually; returns its token."""
-        return self.vault.add_literal(entity_type, value)
+        token = self.vault.add_literal(entity_type, value)
+        self.vault.grant(None, [token])
+        return token
+
+    def warm_up(self) -> None:
+        """Load terms and known values now rather than on the first call."""
+        self._load_terms_once()
+        self._sync_index()
 
     # -- internals -----------------------------------------------------------
 
-    def _apply_size_guard(self, text: str) -> Tuple[str, bool]:
-        """Cut oversized input so scan time stays bounded and predictable.
-
-        Truncating loses information, which is why the notice is explicit — but
-        the alternative (letting a 50 MB dump through unscanned to stay fast)
-        would be a leak, and the whole point of this plugin is that there is no
-        such trade to make.
-        """
-        limit = self.settings.max_bytes
-        if limit <= 0 or len(text) <= limit:
-            return text, False
-        return text[:limit], True
-
-    def _detect(self, text: str, deadline: float) -> List[Span]:
+    def _detect(
+        self, view: TextView, digest: str, deadline: float
+    ) -> Tuple[List[Span], int]:
+        """Return the spans of *view* and the vault generation they reflect."""
         wanted = self.settings.types
+        text = view.text
 
-        # 1. Freeze existing tokens (idempotence).
+        # 1-2. Tokens are frozen, then rules run. Neither depends on the vault.
+        by_rule = self._rule_cache.get(0, digest)
+        if by_rule is None:
+            claimed = token_spans(text)
+            by_rule = tuple(
+                resolve_overlaps(rule_spans(text, wanted, claimed, self.rules))
+            )
+            self._rule_cache.put(0, digest, by_rule)
+        collected = list(by_rule)
+
+        # 3. Learn those values, then look for every known value — so a bare
+        #    second mention is caught in the same pass as the anchored first.
+        for span in by_rule:
+            self.vault.token_for(span.entity_type, span.text)
+        generation = self._sync_index()
         claimed = token_spans(text)
-        collected: List[Span] = []
-
-        # 2. Deterministic rules — always run, never skipped by the budget.
-        collected.extend(rule_spans(text, wanted, claimed, self.rules))
-
-        # 3. Literal gazetteer (vault + terms file).
-        if time.perf_counter() < deadline:
-            self._ensure_matcher(wanted)
-            collected.extend(self.matcher.spans(text, claimed))
+        claimed.extend(by_rule)
+        collected.extend(self.matcher.spans(text, claimed, wanted))
 
         # 4. Optional NER, last and strictly budget-gated.
         if (
@@ -267,45 +339,41 @@ class Redactor:
             and len(text) <= self.settings.ner_max_chars
             and time.perf_counter() < deadline
         ):
-            collected.extend(self.ner.spans(text, wanted, claimed))
+            by_ner = self.ner.spans(text, wanted, claimed)
+            if by_ner:
+                for span in by_ner:
+                    self.vault.token_for(span.entity_type, span.text)
+                collected.extend(by_ner)
+                generation = self._sync_index()
+                collected.extend(self.matcher.spans(text, claimed, wanted))
 
-        # 5. Sweep for repeats of what this very pass just learned.
-        collected.extend(self._intra_document_pass(text, collected, claimed))
+        return resolve_overlaps(collected), generation
 
-        return resolve_overlaps(collected)
+    def _sync_index(self) -> int:
+        """Bring the gazetteer up to date; returns the generation it reflects."""
+        with self._index_lock:
+            generation = self.vault.generation
+            if self._index_epoch != self.vault.epoch:
+                self.matcher.clear()
+                self._index_epoch = self.vault.epoch
+                self._index_row = 0
+                self._index_generation = -1
+            if self._index_generation != generation:
+                for rowid, entity_type, value in self.vault.entries_after(self._index_row):
+                    self.matcher.add(entity_type, value)
+                    self._index_row = rowid
+                self._index_generation = generation
+            return generation
 
-    def _intra_document_pass(
-        self,
-        text: str,
-        found: Sequence[Span],
-        claimed: ClaimSet,
-    ) -> List[Span]:
-        """Catch later, unanchored repeats of a value found earlier in *text*.
-
-        The persistent gazetteer is built from the vault, and the vault only
-        learns a value once the pass that found it completes — so within a
-        single document the anchored first mention ("Mme Amélie Roux") was
-        caught while a bare second mention three lines down was not. Sweeping
-        the text again with just the literals discovered in this pass closes
-        that window for the same cost as one extra alternation scan, and keeps
-        the property fully deterministic.
-        """
-        if not found:
-            return []
-        literals = {(span.entity_type, span.text) for span in found if len(span.text) >= 3}
-        if not literals:
-            return []
-        sweeper = LiteralMatcher()
-        sweeper.build(sorted(literals), self.settings.types)
-        return sweeper.spans(text, claimed)
-
-    def _ensure_matcher(self, wanted: "frozenset") -> None:
-        self._load_terms_once()
-        self.matcher.ensure_built(
-            self.vault.generation,
-            wanted,
-            lambda: [(t, v) for t, v, _tok in self.vault.entries()],
-        )
+    @staticmethod
+    def _to_original(view: TextView, span: Span) -> Span:
+        """Map a span found on the view back to offsets in the real text."""
+        start, end = view.start(span.start), view.end(span.end)
+        original = view.original[start:end]
+        # Invisible characters inside a value are dropped from what is stored:
+        # restoring them would hand the user a broken address.
+        text = original if len(original) == len(span.text) else span.text
+        return Span(start, end, span.entity_type, text, span.origin)
 
     def _load_terms_once(self) -> None:
         """Seed the vault from the user's terms file, if configured."""
@@ -322,9 +390,12 @@ class Redactor:
             return
         for entity_type, value in parse_terms_file(raw):
             try:
-                self.vault.add_literal(entity_type, value)
+                self.learn(entity_type, value)
             except Exception as exc:
-                logger.debug("pii-redact: skipping term %r: %s", value, exc)
+                # The value itself is personal data: log its type only.
+                logger.warning(
+                    "pii-redact: skipping a %s term: %s", entity_type, type(exc).__name__
+                )
 
     def _apply(self, text: str, spans: Sequence[Span]) -> Tuple[str, Dict[str, str]]:
         """Splice tokens into *text* for the (already disjoint) spans."""
@@ -334,8 +405,6 @@ class Redactor:
         tokens: Dict[str, str] = {}
         cursor = 0
         for span in spans:
-            if span.origin == "token":
-                continue
             token = self.vault.token_for(span.entity_type, span.text)
             pieces.append(text[cursor:span.start])
             pieces.append(token)

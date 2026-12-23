@@ -13,6 +13,7 @@ import re
 import unicodedata
 from functools import lru_cache
 
+from .textview import TextView
 from .types import EntityType
 
 #: Types whose value is a pure identifier — separators carry no meaning.
@@ -55,6 +56,8 @@ def strip_accents(value: str) -> str:
 
 def normalize_value(entity_type: str, value: str) -> str:
     """Return the canonical key for *value* under *entity_type*."""
+    if not value.isascii():
+        value = TextView(value).text
     normalized = _WHITESPACE_RE.sub(" ", value).strip()
     if entity_type == EntityType.PHONE:
         # +33 6 12 ... and 06 12 ... are the same subscriber, and so are

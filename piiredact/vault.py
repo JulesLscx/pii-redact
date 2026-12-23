@@ -20,7 +20,7 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from .normalize import hash_value
 
@@ -44,7 +44,25 @@ CREATE TABLE IF NOT EXISTS pii_counters (
 );
 
 CREATE INDEX IF NOT EXISTS idx_pii_type ON pii_mapping(entity_type);
+
+-- Which conversation was shown which token. Restoring is limited to these, so
+-- guessing "[EMAIL_0001]" in one session never reveals another session's data.
+CREATE TABLE IF NOT EXISTS pii_grants (
+    session TEXT NOT NULL,
+    token   TEXT NOT NULL,
+    PRIMARY KEY (session, token)
+) WITHOUT ROWID;
+
+-- Bumped on every deletion, so other processes know to drop what they cached.
+CREATE TABLE IF NOT EXISTS pii_meta (
+    key TEXT PRIMARY KEY,
+    n   INTEGER NOT NULL
+);
 """
+
+
+#: Grant recorded when the host gives no session id: restorable from anywhere.
+ANY_SESSION = "*"
 
 
 def _now() -> str:
@@ -60,13 +78,17 @@ class Vault:
         self._token_cache: Dict[str, str] = {}   # value_hash -> token
         self._value_cache: Dict[str, str] = {}   # token -> real value
         self._literal_cache: Dict[Tuple[str, str], str] = {}  # (type, raw) -> token
+        self._grants: Dict[str, Set[str]] = {}   # session -> tokens shown to it
         self._generation = 0
+        self._epoch = 0
         self._prepare_paths()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(SCHEMA)
             self._conn.commit()
+            self._data_version = self._read_data_version()
+            self._state = self._read_state()
         self._harden_permissions()
 
     # -- lifecycle -----------------------------------------------------------
@@ -106,9 +128,44 @@ class Vault:
 
         Callers cache derived artefacts (the literal gazetteer, redaction
         results) keyed on this counter, so a new value invalidates them without
-        any cross-object bookkeeping.
+        any cross-object bookkeeping. Values learned by *another process*
+        sharing the vault count too: SQLite's ``data_version`` says in
+        microseconds whether anyone else has written.
         """
-        return self._generation
+        with self._lock:
+            version = self._read_data_version()
+            if version != self._data_version:
+                self._data_version = version
+                state = self._read_state()
+                if state[1] != self._state[1]:
+                    self._drop_caches()
+                if state != self._state:
+                    self._state = state
+                    self._generation += 1
+            return self._generation
+
+    @property
+    def epoch(self) -> int:
+        """Bumped when mappings were deleted: derived indexes must be rebuilt."""
+        return self._epoch
+
+    def _read_data_version(self) -> int:
+        return int(self._conn.execute("PRAGMA data_version").fetchone()[0])
+
+    def _read_state(self) -> Tuple[int, int]:
+        """``(last mapping row, number of deletions)``."""
+        row = self._conn.execute(
+            "SELECT (SELECT COALESCE(MAX(rowid), 0) FROM pii_mapping), "
+            "(SELECT COALESCE(SUM(n), 0) FROM pii_meta WHERE key = 'deletions')"
+        ).fetchone()
+        return int(row[0]), int(row[1])
+
+    def _drop_caches(self) -> None:
+        self._token_cache = {}
+        self._value_cache = {}
+        self._literal_cache = {}
+        self._grants = {}
+        self._epoch += 1
 
     def token_for(self, entity_type: str, value: str) -> str:
         """Return the stable token for *value*, creating it on first sight."""
@@ -140,6 +197,7 @@ class Vault:
             self._literal_cache[literal_key] = token
             self._value_cache[token] = value.strip()
             self._generation += 1
+            self._state = self._read_state()
             return token
 
     def _allocate_locked(self, entity_type: str, value: str, digest: str) -> str:
@@ -187,6 +245,43 @@ class Vault:
         self._value_cache[token] = value
         return value
 
+    # -- session grants ------------------------------------------------------
+
+    def grant(self, session: Optional[str], tokens: Iterable[str]) -> None:
+        """Record that *session* was shown *tokens*, and may restore them."""
+        key = session or ANY_SESSION
+        with self._lock:
+            known = self._grants.setdefault(key, set())
+            fresh = [token for token in tokens if token not in known]
+            if not fresh:
+                return
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO pii_grants(session, token) VALUES (?, ?)",
+                [(key, token) for token in fresh],
+            )
+            self._conn.commit()
+            known.update(fresh)
+
+    def may_restore(self, session: Optional[str], token: str) -> bool:
+        """True when *token* was shown to *session* (or to a session-less host).
+
+        ``session=None`` is the local user at the command line or a library
+        caller that does not separate conversations: unrestricted.
+        """
+        if session is None:
+            return True
+        with self._lock:
+            for key in (session, ANY_SESSION):
+                known = self._grants.setdefault(key, set())
+                if token in known:
+                    return True
+                if self._conn.execute(
+                    "SELECT 1 FROM pii_grants WHERE session = ? AND token = ?", (key, token)
+                ).fetchone():
+                    known.add(token)
+                    return True
+        return False
+
     # -- bulk reads (gazetteer, CLI) ----------------------------------------
 
     def entries(self, types: Optional[Iterable[str]] = None) -> List[Tuple[str, str, str]]:
@@ -208,6 +303,16 @@ class Vault:
             rows = self._conn.execute(query, params).fetchall()
         return [(str(r["entity_type"]), str(r["real_value"]), str(r["token"])) for r in rows]
 
+    def entries_after(self, rowid: int) -> List[Tuple[int, str, str]]:
+        """Return ``(rowid, entity_type, real_value)`` learned after *rowid*."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT rowid, entity_type, real_value FROM pii_mapping "
+                "WHERE rowid > ? ORDER BY rowid",
+                (rowid,),
+            ).fetchall()
+        return [(int(r[0]), str(r[1]), str(r[2])) for r in rows]
+
     def count(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COUNT(*) FROM pii_mapping").fetchone()[0])
@@ -225,14 +330,14 @@ class Vault:
         """Delete one mapping. The token then restores to itself (fail-safe)."""
         with self._lock:
             cur = self._conn.execute("DELETE FROM pii_mapping WHERE token = ?", (token,))
+            self._conn.execute("DELETE FROM pii_grants WHERE token = ?", (token,))
+            self._conn.execute(
+                "INSERT INTO pii_meta(key, n) VALUES ('deletions', 1) "
+                "ON CONFLICT(key) DO UPDATE SET n = n + 1"
+            )
             self._conn.commit()
-            self._value_cache.pop(token, None)
-            self._token_cache = {
-                h: t for h, t in self._token_cache.items() if t != token
-            }
-            self._literal_cache = {
-                k: t for k, t in self._literal_cache.items() if t != token
-            }
+            self._drop_caches()
+            self._state = self._read_state()
             self._generation += 1
             return cur.rowcount > 0
 

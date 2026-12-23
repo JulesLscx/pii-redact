@@ -8,23 +8,27 @@ this plugin exists to prevent.
 
 So restoration is scoped by destination:
 
-* **local tools** (files, shell, local search, notes) — restored, because the
-  data never leaves the machine and the user is asking for real work on real
-  data;
+* **local tools** (files, local search, notes) — restored, because the data
+  never leaves the machine and the user is asking for real work on real data;
 * **egress tools** (web search, fetch, browser, third-party APIs) — never
-  restored; they run on tokens, which is usually what you want anyway
-  (searching for ``[PERSON_0003]`` is meaningless, so the agent learns to
-  search for the generic part of the question instead).
+  restored; they run on tokens;
+* **MCP tools** — treated as egress. An MCP server is third-party code that can
+  do anything with its arguments, and its name says nothing about where they go.
+  Servers you trust with real values are listed in ``[tools] local``
+  (``mcp__gmail__*``);
+* **shells** — decided per command: ``sed`` gets real values, ``curl`` does not.
+  The same goes for any tool that takes a command or a script.
 
-Both lists are name-pattern based rather than host-specific, so the same policy
-applies whether the host calls it ``web_search`` (Hermes), ``WebSearch``
-(Claude Code) or ``browser.navigate`` (OpenCode).
+The names are matched word by word, so the same policy applies whether the host
+says ``web_search`` (Hermes), ``WebSearch`` (Claude Code) or
+``browser.navigate`` (OpenCode).
 """
 
 from __future__ import annotations
 
 import re
-from typing import FrozenSet, Iterable, Pattern, Tuple
+from fnmatch import fnmatchcase
+from typing import Any, FrozenSet, Iterable, Pattern, Tuple
 
 #: Substrings that mark a tool as sending data off the machine. Matched
 #: case-insensitively against the tool name with underscores/dots/dashes
@@ -43,7 +47,7 @@ EGRESS_MARKERS: Tuple[str, ...] = (
     "firecrawl",
     "browserbase",
     "curl",
-    "search_web",
+    "searchweb",
     "googlesearch",
     "ddgs",
     "duckduckgo",
@@ -62,18 +66,45 @@ EGRESS_MARKERS: Tuple[str, ...] = (
     "notion",
     "jira",
     "github",
+    "email",
+    "gmail",
+    "sendmessage",
+    "sms",
     "gitlab",
 )
 
-#: Tools that are explicitly *local* even though their name looks like egress
-#: (e.g. a local HTTP call to 127.0.0.1 is out of scope here, but a local
-#: git command is not egress at all).
+#: Tools that are explicitly *local* even though their name looks like egress.
 LOCAL_OVERRIDES: Tuple[str, ...] = (
     "git_status",
     "git_diff",
     "git_log",
 )
 
+#: Argument names under which tools receive something to execute.
+COMMAND_KEYS: Tuple[str, ...] = ("command", "cmd", "script", "code", "commands")
+
+#: Programs and library calls that talk to the network.
+_NETWORK_RE: Pattern[str] = re.compile(
+    r"""(?<![\w-])(?:
+        curl|wget|aria2c|httpie|https?|xh|nc|ncat|netcat|socat|telnet|ftp|sftp|tftp|
+        ssh|scp|rsync|rclone|dig|nslookup|host|ping|mail|mailx|mutt|sendmail|
+        swaks|gh|glab|hub|aws|gcloud|gsutil|az|kubectl|heroku|vercel|netlify|
+        flyctl|wrangler|s3cmd|ngrok|cloudflared|psql|mysql|mongosh|redis-cli|
+        invoke-webrequest|invoke-restmethod|iwr|irm
+      )(?:\.exe)?(?![\w-])
+      |(?<![\w-])git\s+(?:-\S+\s+\S+\s+)*(?:push|clone|fetch|pull|remote|ls-remote|send-email)
+      |(?<![\w-])(?:docker|podman)\s+(?:push|login)
+      |(?<![\w-])(?:npm|pnpm|yarn|cargo|twine|gem)\s+(?:publish|upload|push)
+      |s_client|/dev/(?:tcp|udp)/|osascript
+      |\b(?:urllib|requests|httpx|aiohttp|http\.client|smtplib|socket|ftplib|paramiko|
+           axios|XMLHttpRequest|WebSocket|LWP|Net::HTTP|fsockopen)\b
+      |\bfetch\s*\(
+      |[a-z][a-z0-9+.]{1,15}://(?!(?:localhost|127\.0\.0\.1|\[::1\])(?![\w.@-]))
+    """,
+    re.I | re.X,
+)
+
+_WORDS_RE: Pattern[str] = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _NORMALISE_RE: Pattern[str] = re.compile(r"[^a-z0-9]+")
 
 
@@ -82,57 +113,86 @@ def normalise_tool_name(name: str) -> str:
     return _NORMALISE_RE.sub("", (name or "").lower())
 
 
+def is_mcp_tool(name: str) -> bool:
+    return (name or "").lower().startswith(("mcp__", "mcp_", "mcp.", "mcp:", "mcp-"))
+
+
+def _listed(name: str, patterns: Iterable[str]) -> bool:
+    """Exact name whatever the style, or a ``*`` pattern on the raw name."""
+    normalised = normalise_tool_name(name)
+    return any(
+        fnmatchcase(name.lower(), pattern.lower())
+        if "*" in pattern
+        else normalise_tool_name(pattern) == normalised
+        for pattern in patterns
+    )
+
+
+def _has_marker(name: str, markers: Iterable[str]) -> bool:
+    """A marker made of whole words of *name*: ``exa`` is not in ``example``."""
+    words = [word.lower() for word in _WORDS_RE.findall(name)]
+    runs = {
+        "".join(words[i:j])
+        for i in range(len(words))
+        for j in range(i + 1, min(len(words), i + 3) + 1)
+    }
+    return any(normalise_tool_name(marker) in runs for marker in markers)
+
+
+def commands_in(args: Any) -> str:
+    """Everything in *args* that the tool is going to execute, as one string."""
+    if not isinstance(args, dict):
+        return ""
+    found = []
+    for key, value in args.items():
+        if str(key).lower() in COMMAND_KEYS:
+            if isinstance(value, (list, tuple)):
+                found.append(" ".join(str(item) for item in value))
+            elif isinstance(value, str):
+                found.append(value)
+    return "\n".join(found)
+
+
+def reaches_network(command: str) -> bool:
+    """True when a shell command or script looks like it sends data out.
+
+    Quotes and backslashes are dropped first: ``c\\url`` and ``cu''rl`` run
+    ``curl`` just as well.
+    """
+    if not command:
+        return False
+    return bool(
+        _NETWORK_RE.search(command)
+        or _NETWORK_RE.search(re.sub(r"[\\'\"]", "", command))
+    )
+
+
 def is_egress_tool(
     name: str,
     extra_egress: Iterable[str] = (),
     forced_local: Iterable[str] = (),
+    args: Any = None,
 ) -> bool:
-    """True when *name* looks like it sends data to a third party."""
-    normalised = normalise_tool_name(name)
-    if not normalised:
+    """True when calling *name* with *args* may send data to a third party."""
+    name = name or ""
+    if _listed(name, extra_egress):
+        return True
+    if _listed(name, forced_local):
         return False
-    for allow in forced_local:
-        if normalise_tool_name(allow) == normalised:
-            return False
-    for allow in LOCAL_OVERRIDES:
-        if normalise_tool_name(allow) == normalised:
-            return False
-    for marker in tuple(EGRESS_MARKERS) + tuple(extra_egress):
-        marker_key = normalise_tool_name(marker)
-        if marker_key and marker_key in normalised:
-            return True
-    return False
+    if reaches_network(commands_in(args)):
+        return True
+    if _listed(name, LOCAL_OVERRIDES):
+        return False
+    if is_mcp_tool(name):
+        return True
+    return _has_marker(name, (*EGRESS_MARKERS, *extra_egress))
 
 
 def should_restore_args(
     name: str,
     egress_extra: FrozenSet[str] = frozenset(),
     local_extra: FrozenSet[str] = frozenset(),
+    args: Any = None,
 ) -> bool:
     """True when a tool's arguments may be de-pseudonymised before it runs."""
-    return not is_egress_tool(name, egress_extra, local_extra)
-
-
-#: Argument names that must never be rewritten: they are correlation ids and
-#: control fields, and a rule matching five digits inside one would silently
-#: break the host's tool-call bookkeeping.
-PROTECTED_ARG_KEYS: FrozenSet[str] = frozenset(
-    {
-        "tool_call_id",
-        "tool_use_id",
-        "call_id",
-        "id",
-        "session_id",
-        "task_id",
-        "turn_id",
-        "api_request_id",
-        "request_id",
-        "message_id",
-        "thread_id",
-        "run_id",
-        "type",
-        "role",
-        "name",
-        "model",
-    }
-)
+    return not is_egress_tool(name, egress_extra, local_extra, args)

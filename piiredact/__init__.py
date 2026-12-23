@@ -91,11 +91,15 @@ def reset_redactor() -> None:
         _redactor = None
 
 
-def redact(text: str, settings: Optional[Settings] = None) -> RedactionResult:
+def redact(
+    text: str, settings: Optional[Settings] = None, session: Optional[str] = None
+) -> RedactionResult:
     """Pseudonymise *text*. See :meth:`Redactor.redact`."""
-    return get_redactor(settings).redact(text)
+    return get_redactor(settings).redact(text, session=session)
 
 
-def restore(text: str, settings: Optional[Settings] = None) -> str:
+def restore(
+    text: str, settings: Optional[Settings] = None, session: Optional[str] = None
+) -> str:
     """Reverse :func:`redact`. See :meth:`Redactor.restore`."""
-    return get_redactor(settings).restore(text)
+    return get_redactor(settings).restore(text, session=session)

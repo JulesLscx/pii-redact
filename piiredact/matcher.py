@@ -3,148 +3,204 @@
 A regex can describe an IBAN. It cannot describe "Amélie" without also
 describing every other capitalised word. The gazetteer closes that gap without
 reaching for a model: **once a value has been tokenised even once, every later
-occurrence of it is matched literally, everywhere, forever.**
+occurrence of it is matched, everywhere, until it is forgotten.**
 
 That makes recall improve monotonically and deterministically:
 
 * a name caught by the title rule (``Mme Amélie Roux``) is thereafter caught
-  bare, mid-sentence, in a file the agent reads three days later;
+  bare, unaccented, reversed (``ROUX Amelie``), joined (``amelie.roux``) or
+  reduced to one of its parts (``Dear Amélie``);
 * the user can seed values by hand (``piiredact vault add PERSON "Amélie"``)
-  or via a terms file, which covers pseudonyms, code names and nicknames;
-* an optional NER pass, when enabled, feeds the same store — so the expensive
-  statistical layer only ever has to see a value *once*, and the cheap layer
-  handles every subsequent occurrence.
+  or via a terms file, which covers pseudonyms, code names and nicknames.
 
-Matching is a single compiled alternation (longest literal first), which the
-``re`` engine runs as one linear scan.
+Lookup is a hash on the first word of each value, not a regex alternation: the
+cost of a scan depends on the length of the text and not on how many values are
+known, there is no cap past which values are silently dropped, and learning a
+value adds one entry instead of recompiling everything.
 """
 
 from __future__ import annotations
 
 import re
 import threading
-from typing import Dict, FrozenSet, Iterable, List, Optional, Pattern, Sequence, Tuple
+from typing import Dict, FrozenSet, List, NamedTuple, Set, Tuple
 
-from .normalize import strip_accents
+from .textview import fold
 from .types import ClaimSet, EntityType, Span
-
-#: Types compared without case/accents. Identifiers are matched verbatim
-#: (their normalised form is already covered by the rules).
-_FOLDED_TYPES = frozenset(
-    {EntityType.PERSON, EntityType.ORG, EntityType.LOC, EntityType.ADDR, EntityType.EMAIL}
-)
 
 #: Literals shorter than this are ignored — a 2-letter "value" would carpet the
 #: text with false positives and destroy the model's ability to read anything.
 MIN_LITERAL_LEN = 3
 
-#: Upper bound on alternation size. Beyond this the pattern's compile time and
-#: memory stop being worth it; the longest (most specific) literals are kept.
-MAX_LITERALS = 5000
+_WORD_RE = re.compile(r"[^\W_]+")
+#: What may separate two words of a known value and still be the same value.
+_GAP_RE = re.compile(r"[\s.,_/'’\-]{1,4}")
+
+#: Compared character for character: punctuation is part of the value.
+_EXACT_TYPES = frozenset({EntityType.EMAIL, EntityType.URL, EntityType.AMOUNT})
+
+#: Words that occur in names *and* in ordinary capitalised text. They are never
+#: matched on their own as "part of a known name"; the full name still is.
+AMBIGUOUS_PARTS: FrozenSet[str] = frozenset(
+    """
+    the and for van von der den del della des las los
+    will mark grant may rose grace hope bill art chase frank april june august
+    summer autumn faith joy dean page penny rich young long short best king
+    prince bishop baker cook smart sharp stone wood woods field fields rivers
+    lake hill banks west east north south day winter miles case cash price
+    france paris london ireland jordan chelsea florence sydney georgia virginia
+    blanc noir petit grand legrand leblanc lebrun roy roi mercier
+    support team service services sales customer client office department
+    group company account billing contact help desk info information manager
+    build project test tests deploy release run lint install setup check node
+    python docker ubuntu linux windows main new old user users admin default
+    action actions workflow job step name first last full type value key file
+    data error warning note notes title status update create delete read write
+    monsieur madame mademoiselle maitre bonjour merci facture dossier compte
+    services equipe agence direction centre
+    """.split()
+)
 
 
-def _fold(value: str) -> str:
-    return strip_accents(value).casefold()
+class _Entry(NamedTuple):
+    entity_type: str
+    words: Tuple[str, ...]
+    #: Set for exact values: the folded literal and the offset of its first word.
+    literal: str = ""
+    lead: int = 0
+    #: Only match when the text has a capital here (parts of a longer name).
+    capitalised: bool = False
+
+
+def _rank(entry: _Entry) -> Tuple[int, int, bool, str, Tuple[str, ...]]:
+    """Longest first, then a total order so results never depend on history."""
+    size = len(entry.literal) or sum(map(len, entry.words))
+    return (-len(entry.words), -size, entry.capitalised, entry.entity_type, entry.words)
 
 
 class LiteralMatcher:
-    """Compiled literal alternation over known values.
-
-    Rebuilt lazily whenever the vault's generation counter moves, so a value
-    learned during this turn is matched on the very next call.
-    """
+    """First-word index over known values."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._pattern: Optional[Pattern[str]] = None
-        self._lookup: Dict[str, str] = {}   # folded literal -> entity type
-        self._built_for: Tuple[int, int] = (-1, -1)  # (generation, wanted hash)
+        self._heads: Dict[str, Tuple[_Entry, ...]] = {}
+        self._parts: Set[str] = set()   # words belonging to a multi-word name
+        self._size = 0
 
     # -- construction --------------------------------------------------------
 
-    def build(self, entries: Iterable[Tuple[str, str]], wanted: FrozenSet[str]) -> None:
-        """Compile the alternation from ``(entity_type, value)`` pairs."""
-        literals: List[Tuple[str, str]] = []
-        seen: set = set()
-        for entity_type, value in entries:
-            if entity_type not in wanted:
-                continue
-            literal = value.strip()
-            if len(literal) < MIN_LITERAL_LEN:
-                continue
-            key = _fold(literal) if entity_type in _FOLDED_TYPES else literal
-            if key in seen:
-                continue
-            seen.add(key)
-            literals.append((entity_type, literal))
-
-        literals.sort(key=lambda pair: len(pair[1]), reverse=True)
-        literals = literals[:MAX_LITERALS]
-
-        lookup: Dict[str, str] = {}
-        alternatives: List[str] = []
-        for entity_type, literal in literals:
-            folded = entity_type in _FOLDED_TYPES
-            key = _fold(literal) if folded else literal
-            lookup[key] = entity_type
-            # Accents are folded on the *lookup* side only; the pattern itself
-            # keeps the original characters and relies on re.IGNORECASE, so
-            # "AMÉLIE" and "Amélie" both hit while "Amelie" is picked up by the
-            # separate unaccented literal the vault stores for it, if any.
-            alternatives.append(re.escape(literal))
-
+    def clear(self) -> None:
         with self._lock:
-            self._lookup = lookup
-            if not alternatives:
-                self._pattern = None
-                return
-            # (?<!\w) / (?!\w) rather than \b: a literal may legitimately start
-            # or end with a non-word character (an address ends with a digit or
-            # a dot), and \b would then refuse to anchor.
-            self._pattern = re.compile(
-                r"(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)",
-                re.IGNORECASE,
-            )
+            self._heads = {}
+            self._parts = set()
+            self._size = 0
 
-    def ensure_built(
-        self,
-        generation: int,
-        wanted: FrozenSet[str],
-        loader: "callable",
-    ) -> None:
-        """Rebuild if the vault or the active type set changed."""
-        stamp = (generation, hash(wanted))
-        if self._built_for == stamp:
+    def add(self, entity_type: str, value: str) -> None:
+        """Index one value."""
+        literal = value.strip()
+        if len(literal) < MIN_LITERAL_LEN:
             return
-        self.build(loader(), wanted)
-        self._built_for = stamp
+        folded = fold(literal)
+        matches = list(_WORD_RE.finditer(folded))
+        if not matches:
+            return
+        words = tuple(match.group() for match in matches)
+        exact = (
+            entity_type in _EXACT_TYPES
+            or matches[0].start() > 0
+            or matches[-1].end() < len(folded)
+        )
+        with self._lock:
+            self._size += 1
+            if exact:
+                self._insert(_Entry(entity_type, words, folded, matches[0].start()))
+                return
+            self._insert(_Entry(entity_type, words))
+            if entity_type != EntityType.PERSON or len(words) < 2:
+                return
+            if len(words) == 2:
+                self._insert(_Entry(entity_type, (words[1], words[0])))
+            for match in matches:
+                word = match.group()
+                if (
+                    len(word) >= MIN_LITERAL_LEN
+                    and word.isalpha()
+                    and word not in AMBIGUOUS_PARTS
+                    and literal[match.start()].isupper()
+                ):
+                    self._parts.add(word)
+                    self._insert(_Entry(entity_type, (word,), capitalised=True))
+
+    def _insert(self, entry: _Entry) -> None:
+        current = self._heads.get(entry.words[0], ())
+        if entry not in current:
+            self._heads[entry.words[0]] = tuple(sorted((*current, entry), key=_rank))
 
     # -- matching ------------------------------------------------------------
 
-    def spans(self, text: str, claimed: ClaimSet) -> List[Span]:
+    def spans(self, text: str, claimed: ClaimSet, wanted: FrozenSet[str]) -> List[Span]:
         """Return literal hits that do not intersect an already-claimed span."""
-        pattern = self._pattern
-        if pattern is None:
+        heads = self._heads
+        if not heads:
             return []
+        folded = fold(text)
+        if heads.keys().isdisjoint(_WORD_RE.findall(folded)):
+            return []
+        words = [(m.group(), m.start(), m.end()) for m in _WORD_RE.finditer(folded)]
         found: List[Span] = []
-        for match in pattern.finditer(text):
-            matched = match.group(0)
-            entity_type = (
-                self._lookup.get(_fold(matched))
-                or self._lookup.get(matched)
-            )
-            if entity_type is None:
-                continue
-            start, end = match.span()
-            if claimed.overlaps(start, end):
-                continue
-            found.append(Span(start, end, entity_type, matched, origin="vault"))
-            claimed.add(start, end)
+        for index, (word, start, _end) in enumerate(words):
+            for entry in heads.get(word, ()):
+                if entry.entity_type not in wanted:
+                    continue
+                span = self._match(entry, text, folded, words, index)
+                if span is None or claimed.overlaps(*span):
+                    continue
+                found.append(
+                    Span(span[0], span[1], entry.entity_type, text[span[0]:span[1]], "vault")
+                )
+                claimed.add(*span)
+                break
         return found
+
+    def _match(self, entry, text, folded, words, index):
+        start = words[index][1]
+        if entry.literal:
+            start -= entry.lead
+            end = start + len(entry.literal)
+            if start < 0 or folded[start:end] != entry.literal:
+                return None
+            # Not \b: a value may legitimately start or end with punctuation.
+            if entry.lead == 0 and start and folded[start - 1].isalnum():
+                return None
+            if folded[end - 1].isalnum() and folded[end:end + 1].isalnum():
+                return None
+            return start, end
+        size = len(entry.words)
+        if index + size > len(words):
+            return None
+        for offset in range(1, size):
+            if words[index + offset][0] != entry.words[offset]:
+                return None
+            gap = folded[words[index + offset - 1][2]:words[index + offset][1]]
+            if not _GAP_RE.fullmatch(gap):
+                return None
+        end = words[index + size - 1][2]
+        if size == 1 and entry.entity_type == EntityType.PERSON:
+            # "Roux" learnt from "Amélie Roux" is a name; "roux" is a colour.
+            partial = entry.capitalised or entry.words[0] in self._parts
+            if partial and not text[start].isupper():
+                return None
+        if entry.entity_type == EntityType.POSTAL:
+            # Five digits inside "2024-DA-69007" are not a postal code.
+            if text[max(0, start - 1):start] in ("-", "_") and start:
+                return None
+            if text[end:end + 1] in ("-", "_") and end < len(text):
+                return None
+        return start, end
 
     @property
     def size(self) -> int:
-        return len(self._lookup)
+        return self._size
 
 
 def parse_terms_file(raw: str) -> List[Tuple[str, str]]:

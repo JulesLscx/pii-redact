@@ -14,6 +14,17 @@ from __future__ import annotations
 import re
 from typing import Tuple
 
+from ..checks import (
+    NIR_LABEL,
+    POSTAL_LABEL,
+    SIRET_LABEL,
+    any_of,
+    checksum,
+    grouped,
+    labelled,
+    luhn,
+    nir_ok,
+)
 from ..rules import Priority, Rule, compile_pattern
 from ..types import EntityType
 
@@ -39,6 +50,14 @@ _NAME_WORD = r"(?-i:[A-ZÀ-Ý])[\w'’\-]{1,30}"
 # starts with a capital too and would otherwise be swallowed into the chain.
 _NAME_CHAIN = rf"{_NAME_WORD}(?:[ \t]+(?:de|du|des|le|la|van|von|d'|l')?[ \t]*{_NAME_WORD}){{0,3}}"
 
+_TOWN_RE = compile_pattern(r"[ \t]+(?:(?:Le|La|Les)[ ]|L')?[A-ZÀ-Ý][\w'’\-]+")
+
+
+def _before_town(text: str, _start: int, end: int) -> bool:
+    """French postal codes are written right before the town: ``69007 Lyon``."""
+    return _TOWN_RE.match(text, end) is not None
+
+
 RULES: Tuple[Rule, ...] = (
     # -- national and tax identifiers ----------------------------------------
     Rule(
@@ -49,6 +68,8 @@ RULES: Tuple[Rule, ...] = (
             r"(?<!\d)[12]\s?\d{2}\s?(?:0[1-9]|1[0-2])\s?(?:\d{2}|2[AB])\s?"
             r"\d{3}\s?\d{3}(?:\s?\d{2})?(?!\d)"
         ),
+        # Ungrouped, thirteen digits are also a timestamp in milliseconds.
+        check=any_of(grouped, checksum(nir_ok), labelled(NIR_LABEL)),
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -57,6 +78,7 @@ RULES: Tuple[Rule, ...] = (
         # SIRET (14 digits, grouped or not). Numeric guards prevent matching a
         # fragment of a 16-digit card number.
         compile_pattern(r"(?<!\d)\d{3}[ ]\d{3}[ ]\d{3}[ ]\d{5}(?!\d)|(?<!\d)\d{14}(?!\d)"),
+        check=any_of(grouped, checksum(luhn), labelled(SIRET_LABEL)),
         priority=Priority.STRUCTURED,
         lang=LANG,
     ),
@@ -108,7 +130,11 @@ RULES: Tuple[Rule, ...] = (
     # -- contact -------------------------------------------------------------
     Rule(
         EntityType.PHONE,
-        compile_pattern(r"(?<![\d+])(?:\+33[ .\-]?|0)[1-9](?:[ .\-]?\d{2}){4}(?!\d)"),
+        compile_pattern(
+            # Hexadecimal neighbours mean a hash or a UUID, not a number.
+            r"(?<![0-9a-fA-F+])(?:(?:\+|00)33[ .\-]?(?:\(0\)[ ]?)?|0)"
+            r"[1-9](?:[ .\-]?\d{2}){4}(?![0-9a-fA-F])"
+        ),
         priority=Priority.CONTACT,
         lang=LANG,
     ),
@@ -201,5 +227,6 @@ RULES: Tuple[Rule, ...] = (
         compile_pattern(r"(?<![\w-])\d{5}(?![\w-])"),
         priority=Priority.GENERIC,
         lang=LANG,
+        check=any_of(labelled(POSTAL_LABEL), _before_town),
     ),
 )

@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Iterator, List, Pattern, Sequence, Tuple
+from typing import Iterator, List, Optional, Pattern, Sequence, Tuple
 
+from .checks import Check
 from .types import ClaimSet, Span
 
 #: Emitted token shape. ``{4,}`` digits so a token can never be mistaken for a
@@ -68,11 +69,20 @@ class Rule:
     priority: int = Priority.NAME
     #: Language code this rule came from — surfaced by ``piiredact doctor``.
     lang: str = "xx"
+    #: The rule cannot match unless one of these substrings is present. Checking
+    #: that first makes a rule nearly free on the texts that do not concern it.
+    needs: Tuple[str, ...] = ()
+    #: Last word on an ambiguous shape: a checksum, a label nearby.
+    check: Optional[Check] = None
 
     def finditer(self, text: str) -> Iterator[Tuple[int, int, str]]:
+        if self.needs and not any(needle in text for needle in self.needs):
+            return
         for match in self.pattern.finditer(text):
             start, end = match.span(self.group)
             if start < 0 or end <= start:
+                continue
+            if self.check is not None and not self.check(text, start, end):
                 continue
             yield start, end, match.group(self.group)
 

@@ -262,7 +262,7 @@ def on_session_start(**_: Any) -> None:
     """
     try:
         red = redactor()
-        red._ensure_matcher(red.settings.types)  # noqa: SLF001 - deliberate warm-up
+        red.warm_up()
         if red.settings.use_ner:
             red.ner.prewarm()
     except Exception as exc:

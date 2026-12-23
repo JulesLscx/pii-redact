@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Tuple
 
+from ..checks import POSTAL_LABEL, any_of, labelled
 from ..rules import Priority, Rule, compile_pattern
 from ..types import EntityType
 
@@ -48,6 +49,16 @@ _COMPANY_SUFFIX = (
     r"Inc|Incorporated|Ltd|Limited|LLC|LLP|LP|PLC|Corp|Corporation|Co|Company|"
     r"GmbH|AG|NV|BV|Pty|Holdings|Group|Partners|Associates"
 )
+
+_AFTER_STATE = (
+    r"(?-i:(?:^|[\s,])(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|"
+    r"N[CDEHJMVY]|O[HKR]|P[AR]|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]))[ ,]+$"
+)
+
+
+def _not_bare(text: str, start: int, end: int) -> bool:
+    return end - start != 5
+
 
 RULES: Tuple[Rule, ...] = (
     # -- national and tax identifiers ---------------------------------------
@@ -100,7 +111,7 @@ RULES: Tuple[Rule, ...] = (
         EntityType.PHONE,
         # North-American numbering plan, with or without +1 and punctuation.
         compile_pattern(
-            r"(?<![\d+])(?:\+1[ .\-]?)?\(?\d{3}\)?[ .\-]\d{3}[ .\-]\d{4}(?!\d)"
+            r"(?<![0-9a-fA-F+])(?:\+1[ .\-]?)?\(?\d{3}\)?[ .\-]\d{3}[ .\-]\d{4}(?!\d)"
             r"|(?<![\d+])\+1\d{10}(?!\d)"
         ),
         priority=Priority.CONTACT,
@@ -109,7 +120,9 @@ RULES: Tuple[Rule, ...] = (
     Rule(
         EntityType.PHONE,
         # UK numbers in national (0…) or international (+44…) form.
-        compile_pattern(r"(?<![\d+])(?:\+44\s?|0)(?:\d\s?){9,10}(?!\d)"),
+        compile_pattern(
+            r"(?<![0-9a-fA-F+])(?:\+44\s?(?:\(0\)\s?)?|0)(?:\d[ \-]?){9,10}(?![0-9a-fA-F])"
+        ),
         priority=Priority.CONTACT,
         lang=LANG,
     ),
@@ -210,5 +223,8 @@ RULES: Tuple[Rule, ...] = (
         ),
         priority=Priority.GENERIC,
         lang=LANG,
+        # Five digits are far more often a count, a port or an id than a ZIP
+        # code: ask for the state in front, a label, or the ZIP+4 form.
+        check=any_of(labelled(POSTAL_LABEL), labelled(_AFTER_STATE), _not_bare),
     ),
 )
