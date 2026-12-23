@@ -56,6 +56,13 @@ def test_ordinary_text_with_the_same_words_is_untouched(red, text) -> None:
     assert red.redact(text).text == text
 
 
+def test_a_british_street_needs_its_postcode(red) -> None:
+    for text in ("9 Larch Close, Leeds LS6 2AB", "12 Abbey Mews\nYork\nYO1 7PR"):
+        assert red.redact(text).text.startswith("[ADDR_")
+    for text in ("We have 3 Very Close calls", "Open 2 Green Park now", "Top 10 Best View counts"):
+        assert red.redact(text).text == text
+
+
 def test_a_plain_name_field_is_a_person_s_in_a_record_about_a_person(red) -> None:
     person, _ = red.redact_obj({"name": "Noor Haddad", "phone": "0688 872 49 99"})
     package, _ = red.redact_obj({"name": "React Native", "version": "1.2"})

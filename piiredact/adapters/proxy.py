@@ -469,6 +469,32 @@ class Refused(Exception):
         self.status = status
 
 
+#: How Anthropic refuses reasoning whose earlier messages are not the same.
+_CHANGED = b"bound to a different conversation"
+
+
+def _without_reasoning(body: bytes) -> Optional[bytes]:
+    """The request without its signed reasoning, the documented way to go on.
+
+    Needed when a conversation began without the guard: its history is masked
+    now and was not then. The model reads everything but its own old thoughts.
+    """
+    request = json.loads(body)
+    messages = []
+    for message in request.get("messages") or ():
+        content = message.get("content")
+        if isinstance(content, list):
+            content = [block for block in content if not isinstance(block, dict)
+                       or block.get("type") not in ("thinking", "redacted_thinking")]
+            if not content:
+                continue
+            message = {**message, "content": content}
+        messages.append(message)
+    if messages == request.get("messages"):
+        return None
+    return json.dumps({**request, "messages": messages}, ensure_ascii=False).encode("utf-8")
+
+
 class ProxyHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     upstream: Optional[str] = None
@@ -571,13 +597,28 @@ class ProxyHandler(BaseHTTPRequestHandler):
             response = self.opener.open(request, timeout=TIMEOUT)
         except urllib.error.HTTPError as error:
             response = error   # an answer like any other: a quota, a bad key
+            if error.code == 400:
+                refusal = error.read()
+                shorter = _without_reasoning(body) if _CHANGED in refusal else None
+                if shorter is None:
+                    self._answer(error, restorer, refusal)
+                    return
+                error.close()
+                request.data = shorter
+                request.remove_header("Content-length")
+                try:
+                    response = self.opener.open(request, timeout=TIMEOUT)
+                except urllib.error.HTTPError as again:
+                    response = again
         with response:
             self._answer(response, restorer)
 
-    def _answer(self, response: Any, restorer: Restorer) -> None:
+    def _answer(self, response: Any, restorer: Restorer, read: Optional[bytes] = None) -> None:
         kind = response.headers.get("Content-Type", "")
         streamed = "text/event-stream" in kind
-        body = b"" if streamed else response.read()
+        if read is not None:
+            streamed = False
+        body = b"" if streamed else response.read() if read is None else read
         if "json" in kind and body:
             body = self._restore_json(body, restorer)
         self.send_response(response.status)

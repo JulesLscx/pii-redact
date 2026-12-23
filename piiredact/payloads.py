@@ -12,10 +12,10 @@ Three rules govern this module:
   list of fields known to hold text — leaks every time a provider adds one.
 * **Protocol stays byte-identical.** Correlation ids, tool schemas, signed
   reasoning and base64 media are never rewritten.
-* **Deterministic output.** The same conversation must serialise to the same
-  bytes on every call, otherwise the provider's prompt cache misses on every
-  turn and the user pays for it twice (latency and tokens). Token allocation is
-  content-addressed precisely so this holds.
+* **History never changes.** A message that the model has answered is sent again
+  byte for byte, even when a value in it is only recognised later: the provider
+  has read it already. Changing it would protect nothing, miss the prompt cache,
+  and make providers that sign their reasoning refuse the conversation.
 
 The walk does not depend on a provider: OpenAI chat and responses, Anthropic
 messages and Gemini contents all come out of the same code.
@@ -23,13 +23,16 @@ messages and Gemini contents all come out of the same code.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
+from collections import Counter
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .decode import is_opaque
 from .policy import is_command_key, should_restore_args
-from .redactor import WITHHELD
+from .redactor import WITHHELD, Marks, marking
 
 logger = logging.getLogger(__name__)
 
@@ -152,11 +155,80 @@ def redact_request(
     if not isinstance(request, dict):
         return request, 0
     walker = _Walker(redactor, session)
-    out = {
-        key: value if key in FROZEN_KEYS else walker.node(value)
-        for key, value in request.items()
-    }
+    out = _same_as_before(walker, request)
     return (out, walker.count) if walker.count else (request, 0)
+
+
+#: The conversation, as the providers call it.
+_TURNS = ("messages", "input", "contents")
+_CACHE_MARK_RE = re.compile(r', "cache_control": (?:\{[^{}]*\}|null)')
+
+
+def _from_model(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return False
+    kind = str(item.get("type") or "")
+    return item.get("role") in ("assistant", "model") or kind == "reasoning" or kind.endswith("_call")
+
+
+def _same_as_before(walker: "_Walker", request: Dict[str, Any]) -> Dict[str, Any]:
+    """Redact *request*, replaying each part that the model already answered to.
+
+    A part is recognised by the session, the first message, its own content, and
+    how many times that content came before. What follows the last answer is
+    always checked afresh.
+    """
+    parts: List[Tuple[Any, Any, Any]] = []   # (key, index or None, value)
+    answered = -1
+    for key, value in request.items():
+        if key in FROZEN_KEYS or not isinstance(value, (str, list, dict)):
+            continue
+        if key in _TURNS and isinstance(value, list):
+            parts += [(key, index, item) for index, item in enumerate(value)]
+            answered = max([answered, *(i for i, item in enumerate(value) if _from_model(item))])
+        else:
+            parts.append((key, None, value))
+    written = [_CACHE_MARK_RE.sub("", json.dumps(value, ensure_ascii=False)) for _, _, value in parts]
+    first = next((text for (_, index, _), text in zip(parts, written) if index == 0), "")
+    start = hashlib.blake2b(f"{walker.session}\0{first}".encode("utf-8", "replace"), digest_size=16)
+    seen: Counter = Counter()
+    names: List[bytes] = []
+    for (key, index, _), text in zip(parts, written):
+        name = start.copy()
+        where = "" if index is not None else key
+        name.update(f"\0{where}\0{seen[where, text]}\0{text}".encode("utf-8", "replace"))
+        seen[where, text] += 1
+        names.append(name.digest())
+    vault = walker.redactor.vault
+    old = [answered >= 0 and (index is None or index <= answered) for _, index, _ in parts]
+    recorded = vault.sent([name for name, is_old in zip(names, old) if is_old])
+
+    # What the end of a request reveals can be in its beginning: check it again.
+    for _ in range(2):
+        generation = vault.generation
+        walker.count = 0
+        done: List[Any] = []
+        fresh: Dict[bytes, str] = {}
+        for (_, _, value), name, is_old in zip(parts, names, old):
+            known = recorded.get(name) if is_old else None
+            walker.failed = False
+            with marking(Marks(known)) as marks:
+                done.append(walker.node(value))
+            if known is None and marks.complete and not walker.failed:
+                fresh[name] = marks.dump()
+        if vault.generation == generation:
+            break
+    vault.remember_sent(fresh)
+
+    out = dict(request)
+    for (key, index, _), value in zip(parts, done):
+        if index is None:
+            out[key] = value
+        else:
+            if index == 0:
+                out[key] = []
+            out[key].append(value)
+    return out
 
 
 _NO_BRACKETS = str.maketrans("", "", "[]")
@@ -167,6 +239,7 @@ class _Walker:
         self.redactor = redactor
         self.session = session
         self.count = 0
+        self.failed = False
 
     def node(self, node: Any) -> Any:
         if isinstance(node, str):
@@ -202,6 +275,7 @@ class _Walker:
         except Exception as exc:
             logger.warning("pii-redact: field withheld: %s", type(exc).__name__)
             self.count += 1
+            self.failed = True
             return withhold(value, data=True)
         self.count += count
         return new_value

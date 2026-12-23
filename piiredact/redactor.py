@@ -22,13 +22,15 @@ running the rules again.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from .cache import LruCache
 from .config import Settings, load_settings
@@ -65,6 +67,50 @@ TRUNCATION_NOTICES = {
 #: What the model reads when redaction itself failed. Sending the raw text
 #: instead would turn any bug or locked database into a leak.
 WITHHELD = "[pii-redact] Content withheld: it could not be checked for personal data."
+
+
+class Marks:
+    """Where the tokens went in every text of one message.
+
+    Kept while a message is redacted, then used to send it again unchanged:
+    a value learned since then would otherwise alter what the model has read.
+    """
+
+    def __init__(self, recorded: Optional[str] = None) -> None:
+        self.replayed = recorded is not None
+        self.complete = True
+        self._texts: Dict[str, List[List[Any]]] = json.loads(recorded) if recorded else {}
+        self._plain: set = set()
+
+    def dump(self) -> str:
+        return json.dumps(self._texts, separators=(",", ":"))
+
+    def get(self, digest: str) -> Optional[List[List[Any]]]:
+        """``[start, end, token]`` for each value of a text, None if not seen yet."""
+        key = digest[:16]
+        if self.replayed or key in self._texts:
+            return self._texts.get(key, [])
+        return [] if key in self._plain else None
+
+    def put(self, digest: str, marks: List[List[Any]]) -> None:
+        if marks:
+            self._texts[digest[:16]] = marks
+        else:
+            self._plain.add(digest[:16])
+
+
+_MARKS: "ContextVar[Optional[Marks]]" = ContextVar("piiredact_marks", default=None)
+
+
+@contextlib.contextmanager
+def marking(marks: Marks) -> Iterator[Marks]:
+    """Every text redacted in here is recorded in *marks*, or replayed from it."""
+    before = _MARKS.set(marks)
+    try:
+        yield marks
+    finally:
+        _MARKS.reset(before)
+
 
 #: Extra characters scanned past the size limit, so that a value sitting on the
 #: cut is recognised as a whole instead of being sent as an unrecognisable half.
@@ -199,6 +245,45 @@ class Redactor:
 
         self._load_terms_once()
         digest = content_hash(text)
+        marks = _MARKS.get()
+        if marks is None:
+            return self._redact(text, digest, started, deadline_ms, session)
+        placed = marks.get(digest)
+        if placed is not None:
+            return self._replay(text, placed, started, session)
+        result = self._redact(text, digest, started, deadline_ms, session)
+        if result.truncated:
+            marks.complete = False
+        marks.put(digest, [
+            [span.start, span.end, self.vault.token_for(span.entity_type, span.text)]
+            for span in result.spans
+        ])
+        return result
+
+    def _replay(
+        self, text: str, placed: List[List[Any]], started: float, session: Optional[str]
+    ) -> RedactionResult:
+        """Put the same tokens at the same places as the first time."""
+        pieces: List[str] = []
+        spans: List[Span] = []
+        tokens: Dict[str, str] = {}
+        cursor = 0
+        for start, end, token in placed:
+            pieces += (text[cursor:start], token)
+            tokens[token] = text[start:end]
+            spans.append(Span(start, end, token[1:].rpartition("_")[0], text[start:end], "sent"))
+            cursor = end
+        pieces.append(text[cursor:])
+        self.vault.grant(session, tokens)
+        return RedactionResult(
+            text="".join(pieces), spans=spans, tokens=tokens,
+            elapsed_ms=(time.perf_counter() - started) * 1000, cached=True,
+        )
+
+    def _redact(
+        self, text: str, digest: str, started: float,
+        deadline_ms: Optional[int], session: Optional[str],
+    ) -> RedactionResult:
         cached = self._redact_cache.get(self.vault.generation, digest)
         if cached is not None:
             redacted, spans, tokens, truncated = cached

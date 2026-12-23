@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
@@ -58,6 +59,14 @@ CREATE TABLE IF NOT EXISTS pii_taught (
     token TEXT PRIMARY KEY
 ) WITHOUT ROWID;
 
+-- Where the tokens went in each message already sent, so that it can be sent again
+-- byte for byte. Fingerprints and positions: neither the text nor its values.
+CREATE TABLE IF NOT EXISTS pii_sent (
+    message BLOB PRIMARY KEY,
+    marks   TEXT NOT NULL,
+    day     INTEGER NOT NULL
+) WITHOUT ROWID;
+
 -- Bumped on every deletion, so other processes know to drop what they cached.
 CREATE TABLE IF NOT EXISTS pii_meta (
     key TEXT PRIMARY KEY,
@@ -65,6 +74,11 @@ CREATE TABLE IF NOT EXISTS pii_meta (
 );
 """
 
+
+#: Days after which a message that was sent is forgotten, and how many of them
+#: are kept in memory.
+SENT_DAYS = 90
+_SENT_IN_MEMORY = 50_000
 
 #: Grant recorded when the host gives no session id: restorable from anywhere.
 ANY_SESSION = "*"
@@ -84,6 +98,8 @@ class Vault:
         self._value_cache: Dict[str, str] = {}   # token -> real value
         self._literal_cache: Dict[Tuple[str, str], str] = {}  # (type, raw) -> token
         self._grants: Dict[str, Set[str]] = {}   # session -> tokens shown to it
+        self._sent: Dict[bytes, str] = {}   # message fingerprint -> its marks
+        self._sent_pruned = False
         self._generation = 0
         self._epoch = 0
         self._prepare_paths()
@@ -286,6 +302,54 @@ class Vault:
                     known.add(token)
                     return True
         return False
+
+    # -- messages already sent -----------------------------------------------
+
+    def sent(self, messages: Iterable[bytes]) -> Dict[bytes, str]:
+        """The marks of those of *messages* that were sent before."""
+        with self._lock:
+            found = {key: self._sent[key] for key in messages if key in self._sent}
+            missing = [key for key in messages if key not in found]
+            for start in range(0, len(missing), 500):
+                part = missing[start:start + 500]
+                try:
+                    rows = self._conn.execute(
+                        f"SELECT message, marks FROM pii_sent WHERE message IN ({','.join('?' * len(part))})",
+                        part,
+                    ).fetchall()
+                except sqlite3.Error:
+                    break   # not knowing costs a rewritten message, not a leak
+                found.update((bytes(row[0]), str(row[1])) for row in rows)
+            self._keep_sent(found)
+        return found
+
+    def remember_sent(self, messages: Dict[bytes, str]) -> None:
+        """Record how *messages* were sent."""
+        with self._lock:
+            fresh = {key: marks for key, marks in messages.items() if self._sent.get(key) != marks}
+            if not fresh:
+                return
+            self._keep_sent(fresh)
+            try:
+                self._write_sent(fresh)
+            except sqlite3.Error:
+                pass   # kept in memory: this process, at least, will not change them
+
+    def _keep_sent(self, messages: Dict[bytes, str]) -> None:
+        if len(self._sent) + len(messages) > _SENT_IN_MEMORY:
+            self._sent = {}
+        self._sent.update(messages)
+
+    def _write_sent(self, messages: Dict[bytes, str]) -> None:
+        today = int(time.time() // 86400)
+        with self._conn:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO pii_sent(message, marks, day) VALUES (?, ?, ?)",
+                [(key, marks, today) for key, marks in messages.items()],
+            )
+            if not self._sent_pruned:
+                self._sent_pruned = True
+                self._conn.execute("DELETE FROM pii_sent WHERE day < ?", (today - SENT_DAYS,))
 
     # -- bulk reads (gazetteer, CLI) ----------------------------------------
 

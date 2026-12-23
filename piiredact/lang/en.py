@@ -157,6 +157,18 @@ RULES: Tuple[Rule, ...] = (
     ),
     Rule(
         EntityType.ADDR,
+        # "9 Larch Close, Leeds LS6 2AB": ordinary words, so the postcode decides.
+        compile_pattern(
+            r"(?<!\w)\d{1,4}[A-Za-z]?[ ](?:[A-Z][\w'’\-]{1,30}[ ]){1,3}"
+            r"(?:Close|Grove|Gardens|Mews|Row|Hill|Walk|Rise|Green|Park|Quay|Wharf|Croft|Dale|View)"
+            r"(?=,?\s[^\d]{0,60}[A-Z]{1,2}\d[A-Z\d]?[ ]?\d[A-Z]{2}(?!\w))"
+        ),
+        digits=1,
+        priority=Priority.ADDRESS,
+        lang=LANG,
+    ),
+    Rule(
+        EntityType.ADDR,
         # "P.O. Box 1234"
         compile_pattern(r"(?<!\w)P\.?\s?O\.?\s?Box\s+\d{1,7}(?!\w)", re.I),
         priority=Priority.ADDRESS,

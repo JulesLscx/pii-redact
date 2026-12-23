@@ -33,7 +33,9 @@ uv run --with anthropic python benchmark/real_model.py --out benchmark/results/r
 The second line needs `ANTHROPIC_API_KEY` and stops starting tasks above $5 (`--max-usd`). Claude
 Opus 5.6 does 16 office tasks twice, without the guard and with it. `real-tasks.jsonl` was
 committed before the first run, with a prediction for each of the five tasks the guard was
-expected to hurt. Code decides what leaked and what got done, no model is asked. The people are
+expected to hurt. The free run then showed two faults, fixed before any paid run: a name
+recognised late changed an earlier message (R14), and `9 Larch Close` was not seen as an address
+(R09). Code decides what leaked and what got done, no model is asked. The people are
 invented, and the "web" tools send nothing. Refusals by the model are not retried on another
 one, which would mix two models in the result: they count as tasks not done.
 

@@ -31,6 +31,7 @@ No real personal data leaves the machine toward an LLM, **without breaking agent
 | I21 | A key written twice in a JSON object does not hide a value | `test_the_proxy_refuses_a_request_with_a_duplicate_key`, `test_a_tool_result_with_a_duplicate_key_is_still_checked` |
 | I22 | A text checked before every enabled layer was ready is checked again | `test_a_text_seen_before_the_model_was_ready_is_checked_again` |
 | I23 | A file with personal data is not sent by a recognised upload without the user | `test_sending_a_file_with_personal_data_needs_the_user`, `test_a_host_that_cannot_ask_refuses` |
+| I24 | A message the model has answered is sent again byte for byte, whatever was learned since, also after a restart | `test_a_name_recognised_later_does_not_change_what_was_answered`, `test_it_survives_a_restart` |
 
 I6 has a price: a tool *schema* is sent as written, so a tool whose description
 contains personal data leaks it. Schemas are written by the host, not by the
@@ -87,6 +88,7 @@ Layers 1–4 are **fully deterministic** and always run. Layer 5 is never requir
 - **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage. The list is of what is *local* (`policy.py`, `shell.py`), not of what is dangerous: a missing entry costs a token where a value was expected, not a leak. Shell commands are judged program by program, and again once their values are visible.
 - **MCP tools keep tokens unless listed in `[tools] local`**: an MCP server is third-party code and its name does not say where the data goes. The safe default costs one line of configuration for each server you trust (`mcp__notes__*`).
 - **The proxy decides per request**: an API call carries its whole conversation, so the values it contained are the only ones the answer can legitimately refer to. A token already written in the request proves nothing. No session id is needed from the client; for conversations kept by the provider, the proxy remembers in memory which tokens it issued. Arguments of a streamed tool call are held until complete, because their destination depends on all of them.
+- **History is replayed, not recomputed**: the vault keeps, per message sent, a fingerprint and the positions of its tokens (`pii_sent`, forgotten after 90 days), never its text. Masking a value in a message the provider has already read protects nothing, misses its prompt cache, and makes recent Claude models refuse the conversation. If a conversation began without the guard, the proxy retries such a refusal once without the old reasoning blocks. Known gap: two conversations that open with the very same messages in one session share those records.
 - **Signed reasoning blocks keep their tokens**, on the way out and on the way back: one changed byte and the provider rejects the next request.
 - **Sessions**: hosts pass a conversation id, and a token shown in one conversation is inert in another. `session_scope = false` turns this off.
 - **Intentional over-detection**: false positives are acceptable because restoration is exact; false negatives are leaks.

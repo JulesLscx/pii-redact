@@ -237,7 +237,8 @@ To connect another host, see [docs/connectors.md](docs/connectors.md).
    JSON escapes, base64, hexadecimal, `jean [at] example [dot] fr`, `4 1 1 1 …`, full-width
    digits, invisible characters. What is masked is exactly what was written.
 4. **Tokens** are the same for the same value, always. The model can follow who is who, and
-   the provider's prompt cache keeps working.
+   the provider's prompt cache keeps working. A message the model has answered is always sent
+   again unchanged, so a conversation is never refused because its history moved.
 5. **The vault** is a local SQLite file, readable by you only. No tool gives the model
    access to it.
 
@@ -259,6 +260,9 @@ What still gets out, from the benchmark:
   `scp`, `aws s3`, an MCP `upload`, a script that posts it) has the file read first, and you are
   asked before personal data leaves. Not seen: `git push`, a program that picks its files by
   itself, and clients that only use the proxy, which never sees the command run.
+
+- **A name recognised too late.** Written alone in a first message and labelled in a later one,
+  it is masked from then on, but the first message stays as the model already read it.
 
 And by design:
 

@@ -335,3 +335,39 @@ def test_the_client_can_send_the_restored_history_back(ask, provider) -> None:
                                       {"role": "user", "content": "thanks"}]})
     first, second = (json.loads(seen[2])["messages"] for seen in provider[1].seen)
     assert second[0] == first[0] and MAIL not in json.dumps(second)
+
+
+REFUSAL = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message":
+    "messages.1.content.0: Invalid `signature` in `thinking` block. "
+    "The block is bound to a different conversation."}}).encode()
+TALK = {"model": "m", "messages": [
+    {"role": "user", "content": PROMPT},
+    {"role": "assistant", "content": [{"type": "thinking", "thinking": "", "signature": "x"},
+                                      {"type": "text", "text": "ok"}]},
+    {"role": "user", "content": "go on"}]}
+
+
+def test_a_conversation_begun_without_the_guard_goes_on(ask, provider) -> None:
+    handler = provider[1]
+
+    def answer(_path, body):
+        handler.status = 400 if "signature" in body else 200
+        return "application/json", REFUSAL if handler.status == 400 else b'{"ok": true}'
+
+    handler.answer = staticmethod(answer)
+    assert ask("/v1/messages", TALK) == (200, '{"ok": true}')
+    (_, _, first), (_, headers, second) = handler.seen
+    assert "signature" in first and MAIL not in first + second
+    sent = json.loads(second)["messages"]
+    assert [len(message["content"]) for message in sent[1:2]] == [1] and len(sent) == 3
+    assert int(headers["Content-Length"]) == len(second.encode())
+
+
+@pytest.mark.parametrize("refusal", [b'{"error": "something else"}', REFUSAL])
+def test_other_refusals_reach_the_client_and_nothing_is_sent_forever(ask, provider, refusal) -> None:
+    handler = provider[1]
+    handler.status = 400
+    handler.answer = staticmethod(lambda _path, _body: ("application/json", refusal))
+    status, body = ask("/v1/messages", TALK)
+    assert status == 400 and json.loads(body) == json.loads(refusal)
+    assert len(handler.seen) == (2 if refusal is REFUSAL else 1)
