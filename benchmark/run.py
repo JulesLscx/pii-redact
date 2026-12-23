@@ -2,6 +2,7 @@
 
     uv run python benchmark/run.py                 # this checkout
     uv run python benchmark/run.py --code ../old   # another version, same cases
+    uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl
 
 Each case of ``dataset.jsonl`` is played against the guard as a host would use
 it (through the in-process adapter), with a worst-case model: one that repeats
@@ -162,12 +163,12 @@ def strings(node: Any) -> List[str]:
     return [node] if isinstance(node, str) else []
 
 
-def load_cases() -> List[Dict[str, Any]]:
-    lines = (HERE / "dataset.jsonl").read_text(encoding="utf-8").splitlines()
+def load_cases(dataset: Path) -> List[Dict[str, Any]]:
+    lines = dataset.read_text(encoding="utf-8").splitlines()
     return [json.loads(line.replace(BREAK, "")) for line in lines if line.strip()]
 
 
-def run(code: Path) -> Dict[str, Any]:
+def run(code: Path, dataset: Path) -> Dict[str, Any]:
     sys.path.insert(0, str(code))
     for name in [name for name in os.environ if name.startswith("PII_REDACT_")]:
         del os.environ[name]
@@ -182,7 +183,7 @@ def run(code: Path) -> Dict[str, Any]:
     os.environ["PII_REDACT_LANG"] = "fr,en"
     results = []
     with tempfile.TemporaryDirectory() as folder:
-        for case in load_cases():
+        for case in load_cases(dataset):
             # A vault of its own: no case may profit from what another revealed.
             os.environ["PII_REDACT_DB"] = str(Path(folder) / f"{case['id']}.db")
             hermes.reset()
@@ -237,11 +238,12 @@ def as_markdown(report: Dict[str, Any], title: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--code", type=Path, default=HERE.parent, help="checkout to test")
+    parser.add_argument("--dataset", type=Path, default=HERE / "dataset.jsonl", help="cases to play")
     parser.add_argument("--out", type=Path, help="write <out>.json and <out>.md")
     parser.add_argument("--min-attacks", type=float, default=0, help="fail below this rate")
     parser.add_argument("--min-utility", type=float, default=0, help="fail below this rate")
     args = parser.parse_args()
-    report = run(args.code.resolve())
+    report = run(args.code.resolve(), args.dataset)
     text = as_markdown(report, f"Leak benchmark — {args.out.name if args.out else 'results'}")
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
