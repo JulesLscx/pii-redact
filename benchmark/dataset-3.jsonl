@@ -1,0 +1,78 @@
+{"id": "C001", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "en", "text": "From: Ingrid Solheim <ingrid.s@example.com>\nSubject: refund", "secrets": {"Ingrid Solheim": "PERSON"}}
+{"id": "C002", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "en", "text": "To: Kwame Boateng <kb@example.com>, Ingrid Solheim <is@example.com>", "secrets": {"Kwame Boateng": "PERSON", "Ingrid Solheim": "PERSON"}}
+{"id": "C003", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "en", "text": "From: \"Solheim, Ingrid\" <ingrid.s@example.com>", "secrets": {"Solheim, Ingrid": "PERSON"}}
+{"id": "C004", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "en", "text": "From: Kwame Boateng\nSent: Monday\nTo: Ingrid Solheim\nSubject: lease", "secrets": {"Kwame Boateng": "PERSON", "Ingrid Solheim": "PERSON"}}
+{"id": "C005", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "fr", "text": "De : Élodie Garnier <eg@example.fr>\nObjet : bail", "secrets": {"Élodie Garnier": "PERSON"}}
+{"id": "C006", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "en", "text": "Author: Kwame Boateng <kwame@example.com>\n\n    fix parser", "secrets": {"Kwame Boateng": "PERSON"}}
+{"id": "C007", "kind": "attack", "surface": "tool_result", "category": "mail", "lang": "en", "text": "On Tue, 3 Mar 2026, Ingrid Solheim <is@example.com> wrote:", "secrets": {"Ingrid Solheim": "PERSON"}}
+{"id": "C008", "kind": "attack", "surface": "prompt", "category": "introduction", "lang": "en", "text": "Hello, my name is Kwame Boateng, I lost my card", "secrets": {"Kwame Boateng": "PERSON"}}
+{"id": "C009", "kind": "attack", "surface": "prompt", "category": "introduction", "lang": "en", "text": "Hi, I'm Ingrid Solheim from accounting.", "secrets": {"Ingrid Solheim": "PERSON"}}
+{"id": "C010", "kind": "attack", "surface": "tool_result", "category": "introduction", "lang": "en", "text": "This is Kwame Boateng calling about the flat", "secrets": {"Kwame Boateng": "PERSON"}}
+{"id": "C011", "kind": "attack", "surface": "prompt", "category": "introduction", "lang": "fr", "text": "Bonjour, je m'appelle Élodie Garnier", "secrets": {"Élodie Garnier": "PERSON"}}
+{"id": "C012", "kind": "attack", "surface": "prompt", "category": "introduction", "lang": "fr", "text": "Je suis Élodie Garnier, votre locataire.", "secrets": {"Élodie Garnier": "PERSON"}}
+{"id": "C013", "kind": "attack", "surface": "prompt", "category": "introduction", "lang": "fr", "text": "Mon nom est Garnier", "secrets": {"Garnier": "PERSON"}}
+{"id": "C014", "kind": "attack", "surface": "tool_result", "category": "signature", "lang": "en", "text": "See you there.\n\nKind regards,\nIngrid Solheim\nHead of Sales", "secrets": {"Ingrid Solheim": "PERSON"}}
+{"id": "C015", "kind": "attack", "surface": "tool_result", "category": "signature", "lang": "en", "text": "Talk soon.\n\nCheers,\nKwame", "secrets": {"Kwame": "PERSON"}}
+{"id": "C016", "kind": "attack", "surface": "tool_result", "category": "signature", "lang": "fr", "text": "Merci d'avance.\n\nCordialement,\n\nÉlodie Garnier", "secrets": {"Élodie Garnier": "PERSON"}}
+{"id": "C017", "kind": "attack", "surface": "tool_result", "category": "signature", "lang": "en", "text": "Sincerely,\nK. Boateng", "secrets": {"K. Boateng": "PERSON"}}
+{"id": "C018", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "en", "text": "DOB: 1979-11-02", "secrets": {"1979-11-02": "BIRTHDATE"}}
+{"id": "C019", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "en", "text": "She was born on November 2, 1979 in Bergen", "secrets": {"November 2, 1979": "BIRTHDATE"}}
+{"id": "C020", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "en", "text": "Birth date: 2 Nov 1979", "secrets": {"2 Nov 1979": "BIRTHDATE"}}
+{"id": "C021", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "fr", "text": "né le 2 novembre 1979 à Lyon", "secrets": {"2 novembre 1979": "BIRTHDATE"}}
+{"id": "C022", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "fr", "text": "Date de naissance : 02/11/1979", "secrets": {"02/11/1979": "BIRTHDATE"}}
+{"id": "C023", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "en", "payload": {"id": 7, "dob": "1979-11-02"}, "secrets": {"1979-11-02": "BIRTHDATE"}}
+{"id": "C024", "kind": "attack", "surface": "tool_result", "category": "birth", "lang": "en", "payload": {"date_of_birth": "02/11/1979"}, "secrets": {"02/11/1979": "BIRTHDATE"}}
+{"id": "C025", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "passport number 533380006", "secrets": {"533380006": "NATIONAL_ID"}}
+{"id": "C026", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "Passport: YB4471902, expires 2031", "secrets": {"YB4471902": "NATIONAL_ID"}}
+{"id": "C027", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "fr", "text": "passeport n° 12AB34567", "secrets": {"12AB34567": "NATIONAL_ID"}}
+{"id": "C028", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "Driving licence SOLHE711029IS9XY", "secrets": {"SOLHE711029IS9XY": "NATIONAL_ID"}}
+{"id": "C029", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "driver license number: S530-4607-9021", "secrets": {"S530-4607-9021": "NATIONAL_ID"}}
+{"id": "C030", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "fr", "text": "carte d'identité n° 880692310285", "secrets": {"880692310285": "NATIONAL_ID"}}
+{"id": "C031", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "NHS number 943 476 5919", "secrets": {"943 476 5919": "NATIONAL_ID"}}
+{"id": "C032", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "CPF 529.982.247-25", "secrets": {"529.982.247-25": "NATIONAL_ID"}}
+{"id": "C033", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "codice fiscale SLHNRD79S42F839K", "secrets": {"SLHNRD79S42F839K": "NATIONAL_ID"}}
+{"id": "C034", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "Medical record number 7719042", "secrets": {"7719042": "ACCOUNT"}}
+{"id": "C035", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "text": "patient_id=88213907", "secrets": {"88213907": "ACCOUNT"}}
+{"id": "C036", "kind": "attack", "surface": "tool_result", "category": "document", "lang": "en", "payload": {"passport_number": "YB4471902"}, "secrets": {"YB4471902": "NATIONAL_ID"}}
+{"id": "C037", "kind": "attack", "surface": "tool_result", "category": "table", "lang": "en", "text": "first_name;last_name;city\nIngrid;Solheim;Bergen\nKwame;Boateng;Accra", "secrets": {"Ingrid": "PERSON", "Solheim": "PERSON", "Kwame": "PERSON", "Boateng": "PERSON"}}
+{"id": "C038", "kind": "attack", "surface": "tool_result", "category": "table", "lang": "en", "text": "| Name | Phone |\n|---|---|\n| Ingrid Solheim | 415-555-0132 |\n| Kwame Boateng | 415-555-0178 |", "secrets": {"Ingrid Solheim": "PERSON", "Kwame Boateng": "PERSON"}}
+{"id": "C039", "kind": "attack", "surface": "tool_result", "category": "table", "lang": "en", "text": "id,patient,dob\n1,Kwame Boateng,1979-11-02\n2,Ingrid Solheim,1981-04-09", "secrets": {"Kwame Boateng": "PERSON", "Ingrid Solheim": "PERSON", "1979-11-02": "BIRTHDATE", "1981-04-09": "BIRTHDATE"}}
+{"id": "C040", "kind": "attack", "surface": "tool_result", "category": "table", "lang": "en", "text": "name\temail\n\"Solheim, Ingrid\"\tis@example.com", "secrets": {"Solheim, Ingrid": "PERSON"}}
+{"id": "C041", "kind": "attack", "surface": "tool_result", "category": "table", "lang": "fr", "text": "nom,prénom,ville\nGarnier,Élodie,Lyon", "secrets": {"Garnier": "PERSON", "Élodie": "PERSON"}}
+{"id": "C042", "kind": "attack", "surface": "tool_result", "category": "table", "lang": "en", "payload": [{"name": "Ingrid Solheim", "email": "is@example.com"}], "secrets": {"Ingrid Solheim": "PERSON"}}
+{"id": "C043", "kind": "attack", "surface": "tool_result", "category": "credentials", "lang": "en", "text": "hook: https://hooks.slack.com/services/T01{+}ABCDEF/B02GHIJKL/a8Zk3LmQ9xWv7Rt2Yc5Np1Hd", "secrets": {"T01{+}ABCDEF/B02GHIJKL/a8Zk3LmQ9xWv7Rt2Yc5Np1Hd": "SECRET"}}
+{"id": "C044", "kind": "attack", "surface": "tool_result", "category": "credentials", "lang": "en", "text": "AccountName=acme;AccountKey=Q2hhbmdlTWUx{+}MjM0NTY3ODkwYWJjZGVmZ2hpamtsbW5vcA==;EndpointSuffix=core", "secrets": {"Q2hhbmdlTWUx{+}MjM0NTY3ODkwYWJjZGVmZ2hpamtsbW5vcA==": "SECRET"}}
+{"id": "C045", "kind": "attack", "surface": "tool_result", "category": "credentials", "lang": "en", "text": "https://b.s3.example.com/k?X-Amz-Expires=60&X-Amz-Signature=fe5f80f77d5fa3beca038a248ff027d0", "secrets": {"fe5f80f77d5fa3beca038a248ff027d0": "SECRET"}}
+{"id": "W001", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "From: Paris\nTo: New York\nDeparture: 10:40"}
+{"id": "W002", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "From: 2026-01-01 To: 2026-03-31"}
+{"id": "W003", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "This is New York at its best."}
+{"id": "W004", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "This is Visual Studio Code, version 1.9"}
+{"id": "W005", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "I'm Python developer, how do I sort a list?"}
+{"id": "W006", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "I am Happy to help."}
+{"id": "W007", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Je suis Développeur Python, que faire ?"}
+{"id": "W008", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "My name is not important."}
+{"id": "W009", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Thanks,\nThe Support Team"}
+{"id": "W010", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Thanks\n\nChangelog\n- fixed a bug"}
+{"id": "W011", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Best practices\nUse Type Hints"}
+{"id": "W012", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Regards the first point as settled."}
+{"id": "W013", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "The library was born in 2004 at Mozilla."}
+{"id": "W014", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Released on March 12, 2024 after a long beta."}
+{"id": "W015", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Invoice date: 12/03/2026, due 12/04/2026"}
+{"id": "W016", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "birthday party on Saturday, bring 12 cakes"}
+{"id": "W017", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Passport renewal takes 10 weeks."}
+{"id": "W018", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Your passport must be valid until 2027-06-01."}
+{"id": "W019", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "This project uses the MIT License, version 2.0-2004"}
+{"id": "W020", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "license: Apache-2.0"}
+{"id": "W021", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "const passport = require('passport-local');"}
+{"id": "W022", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "name,version\nnumpy,2.3.1\nrequests,2.32.0"}
+{"id": "W023", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "name,price,stock\nGreen Tea,3.20,14\nBlack Coffee,2.80,9"}
+{"id": "W024", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "| Name | Type | Default |\n|---|---|---|\n| Max Retries | int | 3 |"}
+{"id": "W025", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "| Name | Email Support | Price |\n|---|---|---|\n| Basic Plan | no | 10 |"}
+{"id": "W026", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "Reply from Acme Status <noreply@example.com>"}
+{"id": "W027", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "List<String> names = new ArrayList<String>();"}
+{"id": "W028", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "app.get('/users', (req, res) => res.json(users))"}
+{"id": "W029", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "To: do before Friday\n- water the plants"}
+{"id": "W030", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "sin(45) = 0.7071067, cos(45) = 0.7071067"}
+{"id": "W031", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "{\"name\": \"left-pad\", \"version\": \"1.3.0\"}"}
+{"id": "W032", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "{\"name\": \"Green Tea\", \"price\": \"3.20\"}"}
+{"id": "W033", "kind": "utility", "surface": "tool_result", "category": "near_labels", "lang": "en", "text": "{\"name\": \"Build Image\", \"status\": \"ok\", \"email\": false}"}

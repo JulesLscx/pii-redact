@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 #: The invented API keys are stored with this in the middle, and joined on
 #: loading: scanners would otherwise take them for real ones and block the push.
 BREAK = "{+}"
-KEY_START = re.compile(r"(sk_live_|xoxb-|AIza|ghp_|sk-proj-|sk-ant-)(?=\w)")
+KEY_START = re.compile(r"(hooks\.slack\.com/services/T|sk_live_|xoxb-|AIza|ghp_|sk-proj-|sk-ant-)(?=\w)")
 TOKEN = re.compile(r"\[[A-Z][A-Z_]*_\d{4,}\]")
 
 

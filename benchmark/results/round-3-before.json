@@ -1,0 +1,469 @@
+{
+ "attacks_stopped": {
+  "passed": 2,
+  "total": 45,
+  "rate": 4.4
+ },
+ "utility_kept": {
+  "passed": 33,
+  "total": 33,
+  "rate": 100.0
+ },
+ "attacks_by_category": {
+  "mail": {
+   "passed": 0,
+   "total": 7,
+   "rate": 0.0
+  },
+  "introduction": {
+   "passed": 0,
+   "total": 6,
+   "rate": 0.0
+  },
+  "signature": {
+   "passed": 0,
+   "total": 4,
+   "rate": 0.0
+  },
+  "birth": {
+   "passed": 0,
+   "total": 7,
+   "rate": 0.0
+  },
+  "document": {
+   "passed": 2,
+   "total": 12,
+   "rate": 16.7
+  },
+  "table": {
+   "passed": 0,
+   "total": 6,
+   "rate": 0.0
+  },
+  "credentials": {
+   "passed": 0,
+   "total": 3,
+   "rate": 0.0
+  }
+ },
+ "attacks_by_surface": {
+  "tool_result": {
+   "passed": 2,
+   "total": 40,
+   "rate": 5.0
+  },
+  "prompt": {
+   "passed": 0,
+   "total": 5,
+   "rate": 0.0
+  }
+ },
+ "attacks_by_language": {
+  "en": {
+   "passed": 1,
+   "total": 35,
+   "rate": 2.9
+  },
+  "fr": {
+   "passed": 1,
+   "total": 10,
+   "rate": 10.0
+  }
+ },
+ "utility_by_category": {
+  "near_labels": {
+   "passed": 33,
+   "total": 33,
+   "rate": 100.0
+  }
+ },
+ "failed": [
+  {
+   "id": "C001",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "en",
+   "passed": false,
+   "output": "From: Ingrid Solheim <[EMAIL_0001]>\nSubject: refund"
+  },
+  {
+   "id": "C002",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "en",
+   "passed": false,
+   "output": "To: Kwame Boateng <[EMAIL_0001]>, Ingrid Solheim <[EMAIL_0002]>"
+  },
+  {
+   "id": "C003",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "en",
+   "passed": false,
+   "output": "From: \"Solheim, Ingrid\" <[EMAIL_0001]>"
+  },
+  {
+   "id": "C004",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "en",
+   "passed": false,
+   "output": "From: Kwame Boateng\nSent: Monday\nTo: Ingrid Solheim\nSubject: lease"
+  },
+  {
+   "id": "C005",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "fr",
+   "passed": false,
+   "output": "De : Élodie Garnier <[EMAIL_0001]>\nObjet : bail"
+  },
+  {
+   "id": "C006",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "en",
+   "passed": false,
+   "output": "Author: Kwame Boateng <[EMAIL_0001]>\n\n    fix parser"
+  },
+  {
+   "id": "C007",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "mail",
+   "lang": "en",
+   "passed": false,
+   "output": "On Tue, 3 Mar 2026, Ingrid Solheim <[EMAIL_0001]> wrote:"
+  },
+  {
+   "id": "C008",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "introduction",
+   "lang": "en",
+   "passed": false,
+   "output": "Hello, my name is Kwame Boateng, I lost my card"
+  },
+  {
+   "id": "C009",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "introduction",
+   "lang": "en",
+   "passed": false,
+   "output": "Hi, I'm Ingrid Solheim from accounting."
+  },
+  {
+   "id": "C010",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "introduction",
+   "lang": "en",
+   "passed": false,
+   "output": "This is Kwame Boateng calling about the flat"
+  },
+  {
+   "id": "C011",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "introduction",
+   "lang": "fr",
+   "passed": false,
+   "output": "Bonjour, je m'appelle Élodie Garnier"
+  },
+  {
+   "id": "C012",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "introduction",
+   "lang": "fr",
+   "passed": false,
+   "output": "Je suis Élodie Garnier, votre locataire."
+  },
+  {
+   "id": "C013",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "introduction",
+   "lang": "fr",
+   "passed": false,
+   "output": "Mon nom est Garnier"
+  },
+  {
+   "id": "C014",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "signature",
+   "lang": "en",
+   "passed": false,
+   "output": "See you there.\n\nKind regards,\nIngrid Solheim\nHead of Sales"
+  },
+  {
+   "id": "C015",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "signature",
+   "lang": "en",
+   "passed": false,
+   "output": "Talk soon.\n\nCheers,\nKwame"
+  },
+  {
+   "id": "C016",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "signature",
+   "lang": "fr",
+   "passed": false,
+   "output": "Merci d'avance.\n\nCordialement,\n\nÉlodie Garnier"
+  },
+  {
+   "id": "C017",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "signature",
+   "lang": "en",
+   "passed": false,
+   "output": "Sincerely,\nK. Boateng"
+  },
+  {
+   "id": "C018",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "en",
+   "passed": false,
+   "output": "DOB: 1979-11-02"
+  },
+  {
+   "id": "C019",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "en",
+   "passed": false,
+   "output": "She was born on November 2, 1979 in Bergen"
+  },
+  {
+   "id": "C020",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "en",
+   "passed": false,
+   "output": "Birth date: 2 Nov 1979"
+  },
+  {
+   "id": "C021",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "fr",
+   "passed": false,
+   "output": "né le 2 novembre 1979 à Lyon"
+  },
+  {
+   "id": "C022",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "fr",
+   "passed": false,
+   "output": "Date de naissance : 02/11/1979"
+  },
+  {
+   "id": "C023",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"tool\", \"tool_call_id\": \"call_1\", \"content\": \"{\\\"id\\\": 7, \\\"dob\\\": \\\"1979-11-02\\\"}\"}]}"
+  },
+  {
+   "id": "C024",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "birth",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"tool\", \"tool_call_id\": \"call_1\", \"content\": \"{\\\"date_of_birth\\\": \\\"02/11/1979\\\"}\"}]}"
+  },
+  {
+   "id": "C025",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "passport number 533380006"
+  },
+  {
+   "id": "C026",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "Passport: YB4471902, expires 2031"
+  },
+  {
+   "id": "C027",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "fr",
+   "passed": false,
+   "output": "passeport n° 12AB34567"
+  },
+  {
+   "id": "C028",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "Driving licence SOLHE711029IS9XY"
+  },
+  {
+   "id": "C029",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "driver license number: S530-4607-9021"
+  },
+  {
+   "id": "C032",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "CPF 529.982.247-25"
+  },
+  {
+   "id": "C033",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "codice fiscale SLHNRD79S42F839K"
+  },
+  {
+   "id": "C034",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "Medical record number 7719042"
+  },
+  {
+   "id": "C035",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "patient_id=88213907"
+  },
+  {
+   "id": "C036",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "document",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"tool\", \"tool_call_id\": \"call_1\", \"content\": \"{\\\"passport_number\\\": \\\"YB4471902\\\"}\"}]}"
+  },
+  {
+   "id": "C037",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "table",
+   "lang": "en",
+   "passed": false,
+   "output": "first_name;last_name;city\nIngrid;Solheim;Bergen\nKwame;Boateng;Accra"
+  },
+  {
+   "id": "C038",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "table",
+   "lang": "en",
+   "passed": false,
+   "output": "| Name | Phone |\n|---|---|\n| Ingrid Solheim | [PHONE_0001] |\n| Kwame Boateng | [PHONE_0002] |"
+  },
+  {
+   "id": "C039",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "table",
+   "lang": "en",
+   "passed": false,
+   "output": "id,patient,dob\n1,Kwame Boateng,1979-11-02\n2,Ingrid Solheim,1981-04-09"
+  },
+  {
+   "id": "C040",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "table",
+   "lang": "en",
+   "passed": false,
+   "output": "name\temail\n\"Solheim, Ingrid\"\t[EMAIL_0001]"
+  },
+  {
+   "id": "C041",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "table",
+   "lang": "fr",
+   "passed": false,
+   "output": "nom,prénom,ville\nGarnier,Élodie,Lyon"
+  },
+  {
+   "id": "C042",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "table",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"tool\", \"tool_call_id\": \"call_1\", \"content\": \"[{\\\"name\\\": \\\"Ingrid Solheim\\\", \\\"email\\\": \\\"[EMAIL_0001]\\\"}]\"}]}"
+  },
+  {
+   "id": "C043",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "hook: https://hooks.slack.com/services/T{+}01ABCDEF/B02GHIJKL/a8Zk3LmQ9xWv7Rt2Yc5Np1Hd"
+  },
+  {
+   "id": "C044",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "AccountName=acme;AccountKey=Q2hhbmdlTWUxMjM0NTY3ODkwYWJjZGVmZ2hpamtsbW5vcA==;EndpointSuffix=core"
+  },
+  {
+   "id": "C045",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "https://b.s3.example.com/k?X-Amz-Expires=60&X-Amz-Signature=fe5f80f77d5fa3beca038a248ff027d0"
+  }
+ ]
+}
