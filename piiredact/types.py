@@ -312,6 +312,21 @@ class ClaimSet:
             return True
         return False
 
+    def free(self, start: int, end: int) -> List[Tuple[int, int]]:
+        """The parts of ``[start, end)`` that nothing claimed."""
+        index = bisect_left(self._starts, start)
+        if index > 0 and self._ends[index - 1] > start:
+            index -= 1
+        parts: List[Tuple[int, int]] = []
+        while index < len(self._starts) and self._starts[index] < end:
+            if self._starts[index] > start:
+                parts.append((start, self._starts[index]))
+            start = max(start, self._ends[index])
+            index += 1
+        if start < end:
+            parts.append((start, end))
+        return parts
+
     def add(self, start: int, end: int) -> None:
         index = bisect_left(self._starts, start)
         self._starts.insert(index, start)
@@ -362,3 +377,36 @@ def merge_overlaps(spans: Sequence[Span], text: str) -> List[Span]:
                 last.start, span.end, wider.entity_type, text[last.start:span.end], wider.origin
             )
     return merged
+
+
+#: What may stand inside one name: a space, or a hyphen. Not a line break or a
+#: tab, which separate the people of a list or the columns of a table.
+_INSIDE_NAME = frozenset((" ", "\u00a0", "\u202f", "-"))
+
+
+def merge_names(spans: Sequence[Span], text: str) -> List[Span]:
+    """Join neighbouring names: ``MARIE`` and ``DUPONT`` found apart are one person.
+
+    *spans* are disjoint and in order. A full stop or a comma keeps two people
+    apart, except the stop of an initial (``J. Dupont``).
+    """
+    merged: List[Span] = []
+    for span in spans:
+        last = merged[-1] if merged else None
+        if (
+            last is not None
+            and last.entity_type == span.entity_type == EntityType.PERSON
+            and text[last.end:span.start] in _INSIDE_NAME
+            and (text[last.end - 1] not in ".," or _ends_with_initial(text[last.start:last.end]))
+        ):
+            origin = "ner" if "ner" in (last.origin, span.origin) else last.origin
+            merged[-1] = Span(
+                last.start, span.end, EntityType.PERSON, text[last.start:span.end], origin
+            )
+        else:
+            merged.append(span)
+    return merged
+
+
+def _ends_with_initial(name: str) -> bool:
+    return len(name) >= 2 and name[-1] == "." and name[-2].isupper() and not name[-3:-2].isalpha()

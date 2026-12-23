@@ -71,6 +71,11 @@ skip_types = []
 # letting them run on tokens.
 block = false
 
+# Give names that touch one token: MARIE DUPONT is one person, even when the two
+# words were detected separately. A comma, a full stop or a new line keeps names
+# apart. Set to false to keep one token per detected name.
+merge_names = true
+
 # Per-call latency budget, in milliseconds. The deterministic layers always
 # run; the optional ones are skipped once the budget is spent.
 budget_ms = 300

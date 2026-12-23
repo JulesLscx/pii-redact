@@ -120,7 +120,7 @@ class NerBackend:
             return None
 
     def spans(self, text: str, wanted: frozenset, claimed: ClaimSet) -> List[Span]:
-        """Return NER spans that do not intersect an already-claimed region.
+        """Return NER spans, less what is already claimed.
 
         Never blocks on the model load: if the pipeline is not ready yet the
         call returns nothing and schedules the load in the background. Recall
@@ -142,7 +142,24 @@ class NerBackend:
                 continue
             start, end = ent.start_char, ent.end_char
             if claimed.overlaps(start, end):
+                # "Marie Dupont" when Dupont is already known: Marie is not.
+                if entity_type == EntityType.PERSON:
+                    found.extend(_rest_of_name(text, start, end, claimed))
                 continue
             found.append(Span(start, end, entity_type, ent.text, origin="ner"))
             claimed.add(start, end)
         return found
+
+
+def _rest_of_name(text: str, start: int, end: int, claimed: ClaimSet) -> List[Span]:
+    """What is left of a name once its known part is taken out."""
+    rest: List[Span] = []
+    for left, right in claimed.free(start, end):
+        while left < right and not text[left].isalnum():
+            left += 1
+        while right > left and not (text[right - 1].isalnum() or text[right - 1] == "."):
+            right -= 1
+        if left < right and text[left].isupper():
+            rest.append(Span(left, right, EntityType.PERSON, text[left:right], origin="ner"))
+            claimed.add(left, right)
+    return rest

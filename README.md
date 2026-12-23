@@ -110,19 +110,24 @@ garble the word "return" in every later conversation.
 to Presidio with its default settings (ours: the `strict` profile, which adds IP addresses).
 Share of values that were completely masked:
 
-| | pii-redact | Presidio |
-|---|---|---|
-| E-mail, IBAN, US SSN, IP address | 100% | 100% |
-| Card number | 99% | 97% |
-| Phone number, any country | 59% | 60% |
-| **Person's name, mostly without context** | **12%** | **85%** |
-| Street address, any country | 10% | 12% |
-| Organisation, place | 0% | 20%, 58% |
-| Ordinary text masked by mistake | **0.1%** | 4.0% |
-| Time per sentence | 3.8 ms | 6.2 ms |
+| | pii-redact | with spaCy, small model | with spaCy, large model | Presidio (large model) |
+|---|---|---|---|---|
+| E-mail, IBAN, US SSN, IP address | 100% | 100% | 100% | 100% |
+| Card number | 99% | 99% | 99% | 97% |
+| Phone number, any country | 59% | 59% | 59% | 60% |
+| **Person's name, mostly without context** | **12%** | **81%** | **93%** | **85%** |
+| Street address, any country | 10% | 14% | 14% | 12% |
+| Organisation, place | 0% | 46%, 67% | 57%, 71% | 20%, 58% |
+| Ordinary text masked by mistake | **0.1%** | 2.9% | 2.1% | 4.0% |
+| Time per sentence | 3.0 ms | 6.8 ms | 7.0 ms | 6.2 ms |
+
+spaCy is off by default: install it and a model, then set `PII_REDACT_NER=1` and
+`PII_REDACT_NER_MODEL=en_core_web_lg`. The models are `en_core_web_sm` and `en_core_web_lg`,
+on mostly English text; French was not measured. The Presidio column comes from an earlier run
+on the same machine.
 
 ```bash
-uv run python benchmark/independent.py    # --presidio to run both, see the file
+uv run python benchmark/independent.py    # --ner MODEL and --presidio add the other columns
 ```
 
 The two do different jobs. Presidio uses a language model to recognise names it has never
@@ -288,6 +293,7 @@ environment variable:
 | `PII_REDACT_DB` | see `doctor` | Where the vault is |
 | `PII_REDACT_TERMS` | — | File of `TYPE:value` lines to always mask |
 | `PII_REDACT_NER`, `PII_REDACT_NER_MODEL` | `0` | Optional spaCy pass |
+| `PII_REDACT_MERGE_NAMES` | `1` | Neighbouring names share one token: `MARIE DUPONT` is one person. A comma, a full stop or a new line keeps them apart |
 | `PII_REDACT_MAX_BYTES` | `4194304` | Longer content is cut, never sent unchecked |
 | `PII_REDACT_GUARD_TOOL_RESULTS`, `PII_REDACT_GUARD_PAYLOAD`, `PII_REDACT_RESTORE_TOOL_ARGS` | `1` | Turn one crossing off |
 | `PII_REDACT_BUDGET_MS`, `PII_REDACT_LOG_COUNTS`, `PII_REDACT_DISABLE` | | Time budget for spaCy, counters in the log, off switch |

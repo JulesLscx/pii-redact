@@ -41,7 +41,7 @@ from .ner import NerBackend
 from .normalize import content_hash
 from .rules import BARE_TOKEN_RE, TOKEN_RE, Rule, rule_spans, token_spans
 from .textview import TextView
-from .types import RedactionResult, Span, merge_overlaps
+from .types import RedactionResult, Span, merge_names, merge_overlaps
 from .vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -462,13 +462,19 @@ class Redactor:
         if self.settings.use_ner and complete and len(text) <= self.settings.ner_max_chars:
             by_ner = self.ner.spans(text, wanted, claimed)
             if by_ner:
-                for span in by_ner:
-                    self.vault.token_for(span.entity_type, span.text)
-                collected.extend(by_ner)
+                collected = self._merge([*collected, *by_ner], text)
+                for span in collected:
+                    if span.origin == "ner":
+                        self.vault.token_for(span.entity_type, span.text)
                 generation = self._sync_index()
                 collected.extend(self.matcher.spans(text, claimed, wanted))
 
-        return merge_overlaps(collected, text), generation, complete
+        return self._merge(collected, text), generation, complete
+
+    def _merge(self, spans: Sequence[Span], text: str) -> List[Span]:
+        """Disjoint spans, with the parts of one name together unless told not to."""
+        disjoint = merge_overlaps(spans, text)
+        return merge_names(disjoint, text) if self.settings.merge_names else disjoint
 
     def _scan(self, text: str) -> Tuple[Tuple[Span, ...], Tuple["_Encoded", ...]]:
         """Everything the rules find: in the text, and in what it encodes."""
@@ -485,7 +491,7 @@ class Redactor:
         found = list(plain)
         for form in encoded:
             found.extend(form.place(form.hits, text))
-        return tuple(merge_overlaps(found, text)), tuple(encoded)
+        return tuple(self._merge(found, text)), tuple(encoded)
 
     def _sync_index(self) -> int:
         """Bring the gazetteer up to date; returns the generation it reflects."""

@@ -59,7 +59,11 @@ SQLite vault (token → real value) ─ local, 0600, never transmitted
 3. **Literal directory** (`matcher.py`) — all already-known vault values plus user-provided terms. Once detected once, values are redetected everywhere, unanchored, in any case, accent, spacing or name order. The lookup is a hash, so its cost does not depend on how many values are known.
 4. **In-document rescan** — values discovered during the same pass are searched again in the same text (anchored first mention covers later unanchored mentions).
    Steps 2–4 also run on what the text encodes (`decode.py`): URL-encoding, HTML entities, JSON escapes, base64, hexadecimal, spelled-out or spaced addresses. Every hit is mapped back to the characters that were written.
-5. **spaCy NER** (`ner.py`) — optional, disabled by default, latency-budget bounded.
+5. **spaCy NER** (`ner.py`) — optional, disabled by default, latency-budget bounded. When part
+   of a name it finds is already known, the rest is masked too.
+
+Names separated by one space or hyphen are then joined into one (`merge_names`, on by default),
+before the vault stores them.
 
 The layers run on a *normalised view* of the text (`textview.py`): invisible characters, exotic spaces, full-width digits and split accents are undone for matching only, and offsets are mapped back so the rest of the text stays byte-identical. Ambiguous numbers are settled by a checksum or a nearby label (`checks.py`).
 

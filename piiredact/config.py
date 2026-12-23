@@ -195,6 +195,9 @@ class Settings:
     ner_max_chars: int = 20_000
     """Skip NER above this size — the deterministic layers still run."""
 
+    merge_names: bool = True
+    """Give neighbouring names one token: ``MARIE DUPONT`` is one person."""
+
     budget_ms: int = 300
     """Soft deadline for one redact call."""
 
@@ -254,6 +257,7 @@ class Settings:
                 "path": str(self.db_path),
                 "terms": str(self.terms_path) if self.terms_path else None,
             },
+            "merge_names": self.merge_names,
             "budget_ms": self.budget_ms,
             "max_bytes": self.max_bytes,
             "config_file": str(self.config_path) if self.config_path else None,
@@ -374,6 +378,7 @@ def load_settings(
         use_ner=pick_bool("NER", ner_section.get("enabled"), False),
         ner_model=str(pick("NER_MODEL", ner_section.get("model"), "")),
         ner_max_chars=pick_int("NER_MAX_CHARS", ner_section.get("max_chars"), 20_000),
+        merge_names=pick_bool("MERGE_NAMES", config.get("merge_names"), True),
         budget_ms=pick_int("BUDGET_MS", config.get("budget_ms"), 300),
         max_bytes=pick_int("MAX_BYTES", config.get("max_bytes"), 4 * 1024 * 1024),
         cache_entries=pick_int("CACHE_ENTRIES", config.get("cache_entries"), 4096),

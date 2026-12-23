@@ -49,11 +49,12 @@ def dataset() -> List[dict]:
     return json.loads(raw)
 
 
-def piiredact_mask(profile: str) -> Mask:
+def piiredact_mask(profile: str, ner: str = "", **options: object) -> Mask:
     from piiredact import Redactor, load_settings
 
     folder = tempfile.mkdtemp()
-    config = {"language": ["en", "fr"], "profile": profile, "vault": {"path": f"{folder}/v.db"}}
+    config = {"language": ["en", "fr"], "profile": profile, "vault": {"path": f"{folder}/v.db"},
+              "ner": {"enabled": bool(ner), "model": ner}, "budget_ms": 60_000, **options}
     settings = load_settings(config=config, use_env=False)
     count = iter(range(10**9))
 
@@ -68,6 +69,8 @@ def piiredact_mask(profile: str) -> Mask:
         return spans
 
     redactor = Redactor(settings)
+    if ner and redactor.ner.load() is False:
+        raise SystemExit(f"spaCy or its model {ner} is not installed")
     return mask
 
 
@@ -85,6 +88,7 @@ def presidio_mask() -> Mask:
 
 def evaluate(mask: Mask, rows: List[dict]) -> Dict[str, object]:
     found: Dict[str, List[bool]] = defaultdict(list)
+    whole: List[bool] = []
     ordinary = masked = 0
     spent = 0.0
     for row in rows:
@@ -99,6 +103,9 @@ def evaluate(mask: Mask, rows: List[dict]) -> Dict[str, object]:
         for span in row["spans"]:
             start, end = span["start_position"], span["end_position"]
             personal[start:end] = [True] * (end - start)
+            if span["entity_type"] == "PERSON" and " " in text[start:end]:
+                whole.append(sum(s < end and e > start for s, e in spans) == 1
+                             and all(covered[i] for i in range(start, end) if text[i].isalnum()))
             found[span["entity_type"]].append(
                 all(covered[i] for i in range(start, end) if text[i].isalnum())
             )
@@ -107,16 +114,20 @@ def evaluate(mask: Mask, rows: List[dict]) -> Dict[str, object]:
                 ordinary += 1
                 masked += covered[index]
     recall = {name: (sum(hits), len(hits)) for name, hits in found.items()}
-    return {"recall": recall, "over": 100 * masked / ordinary, "ms": 1000 * spent / len(rows)}
+    return {"recall": recall, "whole": (sum(whole), len(whole)), "over": 100 * masked / ordinary, "ms": 1000 * spent / len(rows)}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--presidio", action="store_true")
+    parser.add_argument("--ner", action="append", default=[], metavar="MODEL",
+                        help="also run with this spaCy model (repeatable)")
     args = parser.parse_args()
     rows = dataset()
     # The strict profile is the like-for-like one: Presidio masks IPs and dates.
     columns = {"pii-redact (strict)": evaluate(piiredact_mask("strict"), rows)}
+    for model in args.ner:
+        columns[f"with {model}"] = evaluate(piiredact_mask("strict", model), rows)
     if args.presidio:
         columns["Presidio (default)"] = evaluate(presidio_mask(), rows)
 
@@ -129,6 +140,8 @@ def main() -> None:
         for name in group:
             line(name, ["{}/{} ({:.0f}%)".format(*(r := c["recall"][name]), 100 * r[0] / r[1])
                         for c in columns.values()])
+    line("full names given a single token", ["{}/{} ({:.0f}%)".format(*(w := c["whole"]), 100 * w[0] / w[1])
+                                             for c in columns.values()])
     line("ordinary text masked by mistake", [f"{c['over']:.1f}%" for c in columns.values()])
     line("time per sentence", [f"{c['ms']:.2f} ms" for c in columns.values()])
 
