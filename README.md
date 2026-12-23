@@ -255,8 +255,10 @@ What still gets out, from the benchmark:
   30–150 ms per document. With the Claude Code hooks it costs about a second per call, because
   each one loads the model; the proxy loads it once.
 - **A value described in words**: "four one one one, then twelve ones".
-- **A file written, then uploaded**: a local file gets real values, and nothing stops a later
-  command from sending that file.
+- **Some uploads of a file with real values.** A command or tool that sends a local file (`curl`,
+  `scp`, `aws s3`, an MCP `upload`, a script that posts it) has the file read first, and you are
+  asked before personal data leaves. Not seen: `git push`, a program that picks its files by
+  itself, and clients that only use the proxy, which never sees the command run.
 
 And by design:
 
@@ -289,6 +291,7 @@ environment variable:
 | `PII_REDACT_BLOCK` | `0` | Refuse outgoing calls that carry personal data, instead of sending tokens |
 | `PII_REDACT_LOCAL_TOOLS` | — | Tools, programs and scripts you trust with real values. **MCP and unknown tools keep tokens unless listed here** (`mcp__notes__*`, `report.py`) |
 | `PII_REDACT_EGRESS_TOOLS` | — | More tools that must never get real values |
+| `PII_REDACT_CHECK_UPLOADS` | `1` | Read the files an outgoing call would send, and ask first if they hold personal data (hosts that cannot ask refuse) |
 | `PII_REDACT_SESSION_SCOPE` | `1` | A token restores only in the conversation that was shown it |
 | `PII_REDACT_DB` | see `doctor` | Where the vault is |
 | `PII_REDACT_TERMS` | — | File of `TYPE:value` lines to always mask |

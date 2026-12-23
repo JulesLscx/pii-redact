@@ -45,6 +45,7 @@ from ..payloads import (
 )
 from ..policy import should_restore_args
 from ..redactor import WITHHELD, Redactor
+from ..uploads import explain, personal_uploads
 
 logger = logging.getLogger(__name__)
 
@@ -225,9 +226,10 @@ def on_pre_tool_call(
     args: Any = None,
     **_: Any,
 ) -> Optional[Dict[str, str]]:
-    """Block mode: refuse to let identified data reach a third-party tool.
+    """Refuse to let identified data reach a third-party tool.
 
-    Off by default. When on, a web search / fetch / browser call whose
+    Always for a file with personal data that the call would send. For the
+    arguments, only in block mode, off by default: a web search / fetch / browser call whose
     arguments still carry real PII (or a token that would resolve to it) is
     refused with an explanation the model can act on, rather than being
     silently rewritten.
@@ -237,12 +239,21 @@ def on_pre_tool_call(
     try:
         red = redactor()
         settings = red.settings
-        if not settings.enabled or not settings.block:
+        if not settings.enabled:
             return None
         if should_restore_args(
             tool_name, settings.egress_extra, settings.local_extra, args=args
         ):
             return None  # local tool: nothing leaves the machine
+        files = personal_uploads(red, tool_name, args)
+        if files:
+            # There is nobody to ask from here.
+            return {
+                "action": "block",
+                "message": f"{explain(red, files)}. To allow it: PII_REDACT_CHECK_UPLOADS=0.",
+            }
+        if not settings.block:
+            return None
         _, count = redact_egress_args(red, args)
         risky = count > 0 or contains_token(red, args)
     except Exception as exc:

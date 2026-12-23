@@ -6,7 +6,8 @@ the hook answers with JSON on stdout.
 =======================  ====================================================
 ``PreToolUse``           Local tools get real values back; calls that leave
                          the machine keep tokens, and real values found in
-                         them are tokenised (or the call denied, in block mode)
+                         them are tokenised (or the call denied, in block mode).
+                         The user is asked before a file with personal data goes
 ``PostToolUse``          The tool's output is redacted before the model sees it
 ``PostToolUseFailure``   Warn: Claude Code does not let a hook rewrite the text
                          of a *failed* call (block mode ends the turn instead)
@@ -34,6 +35,7 @@ from .. import get_redactor
 from ..payloads import contains_token, prepare_args, withhold
 from ..policy import should_restore_args
 from ..redactor import WITHHELD
+from ..uploads import explain, personal_uploads
 
 _DENY_REASON = (
     "pii-redact: this call would send personal data to a third-party service. "
@@ -136,6 +138,16 @@ def _pre_tool_use(event: Dict[str, Any]) -> Dict[str, Any]:
             "PreToolUse",
             permissionDecision="deny",
             permissionDecisionReason=_DENY_REASON,
+        )
+    files = personal_uploads(red, tool, tool_input, event.get("cwd")) if egress else []
+    if files:
+        # Sending them may be exactly what the user wants: only they can tell.
+        fields = {"updatedInput": new_input} if changed and not red.settings.block else {}
+        return _hook_output(
+            "PreToolUse",
+            permissionDecision="deny" if red.settings.block else "ask",
+            permissionDecisionReason=explain(red, files),
+            **fields,
         )
     return _hook_output("PreToolUse", updatedInput=new_input) if changed else {}
 

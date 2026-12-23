@@ -102,6 +102,9 @@ egress = []
 # Tools, programs and scripts that may be given real values, on top of the
 # known local ones: "mcp__notes__*", "report.py".
 local = []
+# Before a call sends a local file (curl, scp, an upload tool), read the file and
+# ask you first if it holds personal data.
+check_uploads = true
 '''
 
 

@@ -226,6 +226,10 @@ class Settings:
     local_extra: FrozenSet[str] = frozenset()
     """Tools, programs and scripts trusted with real values besides the known ones."""
 
+    check_uploads: bool = True
+    """Read the files that an outgoing call names, and stop before sending
+    personal data in one."""
+
     session_scope: bool = True
     """Restore a token only in the conversation that was shown it."""
 
@@ -258,6 +262,7 @@ class Settings:
                 "terms": str(self.terms_path) if self.terms_path else None,
             },
             "merge_names": self.merge_names,
+            "check_uploads": self.check_uploads,
             "budget_ms": self.budget_ms,
             "max_bytes": self.max_bytes,
             "config_file": str(self.config_path) if self.config_path else None,
@@ -392,6 +397,7 @@ def load_settings(
         restore_tool_args=pick_bool(
             "RESTORE_TOOL_ARGS", config.get("restore_tool_args"), True
         ),
+        check_uploads=pick_bool("CHECK_UPLOADS", tools_section.get("check_uploads"), True),
         session_scope=pick_bool("SESSION_SCOPE", config.get("session_scope"), True),
         egress_extra=frozenset(
             _split_list(_env("EGRESS_TOOLS"))
