@@ -30,7 +30,7 @@ No real personal data leaves the machine toward an LLM, **without breaking agent
 | I20 | A document cannot get an ordinary word masked in later texts | `test_an_ordinary_word_presented_as_a_name_is_only_masked_there` |
 | I21 | A key written twice in a JSON object does not hide a value | `test_the_proxy_refuses_a_request_with_a_duplicate_key`, `test_a_tool_result_with_a_duplicate_key_is_still_checked` |
 | I22 | A text checked before every enabled layer was ready is checked again | `test_a_text_seen_before_the_model_was_ready_is_checked_again` |
-| I23 | A file with personal data is not sent by a recognised upload without the user | `test_sending_a_file_with_personal_data_needs_the_user`, `test_a_host_that_cannot_ask_refuses` |
+| I23 | In Claude Code, a file with personal data is not sent by a recognised upload without the user; Hermes logs a warning, and refuses in block mode | `test_sending_a_file_with_personal_data_needs_the_user`, `test_a_host_that_cannot_ask_warns_or_refuses` |
 | I24 | A message the model has answered is sent again byte for byte, whatever was learned since, also after a restart | `test_a_name_recognised_later_does_not_change_what_was_answered`, `test_it_survives_a_restart` |
 
 I6 has a price: a tool *schema* is sent as written, so a tool whose description

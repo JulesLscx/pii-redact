@@ -258,7 +258,8 @@ What still gets out, from the benchmark:
 - **A value described in words**: "four one one one, then twelve ones".
 - **Some uploads of a file with real values.** A command or tool that sends a local file (`curl`,
   `scp`, `aws s3`, an MCP `upload`, a script that posts it) has the file read first, and you are
-  asked before personal data leaves. Not seen: `git push`, a program that picks its files by
+  asked before personal data leaves (Hermes cannot ask: it lets the file go and logs a warning,
+  or refuses in block mode). Not seen: `git push`, a program that picks its files by
   itself, and clients that only use the proxy, which never sees the command run.
 
 - **A name recognised too late.** Written alone in a first message and labelled in a later one,
@@ -295,7 +296,7 @@ environment variable:
 | `PII_REDACT_BLOCK` | `0` | Refuse outgoing calls that carry personal data, instead of sending tokens |
 | `PII_REDACT_LOCAL_TOOLS` | — | Tools, programs and scripts you trust with real values. **MCP and unknown tools keep tokens unless listed here** (`mcp__notes__*`, `report.py`) |
 | `PII_REDACT_EGRESS_TOOLS` | — | More tools that must never get real values |
-| `PII_REDACT_CHECK_UPLOADS` | `1` | Read the files an outgoing call would send, and ask first if they hold personal data (hosts that cannot ask refuse) |
+| `PII_REDACT_CHECK_UPLOADS` | `1` | Read the files an outgoing call would send, and ask first if they hold personal data. Hermes cannot ask: it logs a warning, and refuses with `PII_REDACT_BLOCK=1` |
 | `PII_REDACT_SESSION_SCOPE` | `1` | A token restores only in the conversation that was shown it |
 | `PII_REDACT_DB` | see `doctor` | Where the vault is |
 | `PII_REDACT_TERMS` | — | File of `TYPE:value` lines to always mask |

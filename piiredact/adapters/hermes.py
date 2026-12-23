@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 
 #: Sentinel returned to the model when block mode refuses an operation.
 _BLOCK_PREFIX = "pii-redact blocked this operation"
+_ALLOW_UPLOADS = "To allow it: PII_REDACT_CHECK_UPLOADS=0."
 
 
 # ---------------------------------------------------------------------------
@@ -228,8 +229,8 @@ def on_pre_tool_call(
 ) -> Optional[Dict[str, str]]:
     """Refuse to let identified data reach a third-party tool.
 
-    Always for a file with personal data that the call would send. For the
-    arguments, only in block mode, off by default: a web search / fetch / browser call whose
+    Only in block mode, off by default. Otherwise a file with personal data that
+    the call would send is reported in the log. For the arguments, a web search / fetch / browser call whose
     arguments still carry real PII (or a token that would resolve to it) is
     refused with an explanation the model can act on, rather than being
     silently rewritten.
@@ -247,11 +248,11 @@ def on_pre_tool_call(
             return None  # local tool: nothing leaves the machine
         files = personal_uploads(red, tool_name, args)
         if files:
-            # There is nobody to ask from here.
-            return {
-                "action": "block",
-                "message": f"{explain(red, files)}. To allow it: PII_REDACT_CHECK_UPLOADS=0.",
-            }
+            reason = explain(red, files)
+            if settings.block:
+                return {"action": "block", "message": f"{reason}. {_ALLOW_UPLOADS}"}
+            # There is nobody to ask from here, and the user may have asked for it.
+            logger.warning("%s. To refuse such calls: PII_REDACT_BLOCK=1.", reason)
         if not settings.block:
             return None
         _, count = redact_egress_args(red, args)

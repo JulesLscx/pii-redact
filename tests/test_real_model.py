@@ -36,7 +36,7 @@ def test_the_worst_case_leaks_everything_without_the_guard(bench) -> None:
 
 def test_the_guard_is_really_in_the_loop(bench) -> None:
     row = bench.play(TASKS[0], True, "none", offline=True)
-    assert row["provider"] == {} and row["third_party"] == [] and row["refused_calls"] == 1
+    assert row["provider"] == {} and "Astrid Vollmer" not in row["sent"][-1]
     assert "Astrid Vollmer" in row["answer"]
 
 

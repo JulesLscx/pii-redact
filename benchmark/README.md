@@ -39,6 +39,11 @@ recognised late changed an earlier message (R14), and `9 Larch Close` was not se
 invented, and the "web" tools send nothing. Refusals by the model are not retried on another
 one, which would mix two models in the result: they count as tasks not done.
 
+The guard runs here as it does in Hermes, by default. Hermes cannot ask the user, so an upload of
+a file with real values goes ahead with a warning in the log. The scripted worst case uploads
+every file, and 43 of its 45 secrets reach a third party that way; it was 1 of 45 when Hermes
+refused, which `PII_REDACT_BLOCK=1` still does. Claude Code asks the user instead.
+
 ## The dataset
 
 `dataset.jsonl` has one case per line. All values are invented. API keys contain a `{+}` to

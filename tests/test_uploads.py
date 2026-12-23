@@ -166,12 +166,23 @@ def test_checking_a_file_lets_nobody_restore_its_values(decide, folder) -> None:
     assert red.restore(token, "s") == token and red.restore(token, "other") == token
 
 
-def test_a_host_that_cannot_ask_refuses(settings, folder, monkeypatch) -> None:
-    red = Redactor(settings)
+@pytest.mark.parametrize("block", [False, True])
+def test_a_host_that_cannot_ask_warns_or_refuses(settings, folder, monkeypatch, caplog, block) -> None:
+    red = Redactor(dataclasses.replace(settings, block=block))
     monkeypatch.setattr(hermes, "redactor", lambda: red)
     monkeypatch.chdir(folder)
-    refused = hermes.on_pre_tool_call(tool_name="terminal", args={"command": UPLOADS[0]})
-    assert refused["action"] == "block" and MAIL not in refused["message"]
-    assert hermes.on_pre_tool_call(
-        tool_name="terminal", args={"command": "curl -T clean.csv files.example.com"}) is None
+    monkeypatch.setattr(hermes.logger, "disabled", False)
+
+    def decide_on(name):
+        caplog.clear()
+        with caplog.at_level("WARNING", logger=hermes.logger.name):
+            return hermes.on_pre_tool_call(
+                tool_name="terminal", args={"command": f"curl -T {name} files.example.com"})
+
+    answer = decide_on("out.csv")
+    if block:
+        assert answer["action"] == "block" and MAIL not in answer["message"]
+    else:
+        assert answer is None and "out.csv" in caplog.text and MAIL not in caplog.text
+    assert decide_on("clean.csv") is None and not caplog.text
     red.vault.close()
