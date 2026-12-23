@@ -65,9 +65,9 @@ def normalise_languages(codes: Optional[Iterable[str]]) -> Tuple[str, ...]:
 
 def build_rules(codes: Sequence[str]) -> Tuple[Rule, ...]:
     """Compose the active rule set: neutral packs + every selected language."""
-    from . import common, secrets
+    from . import common, labels, secrets
 
-    rules: List[Rule] = [*secrets.RULES, *common.RULES]
+    rules: List[Rule] = [*secrets.RULES, *labels.RULES, *common.RULES]
     for code in normalise_languages(codes):
         rules.extend(load_pack(code).RULES)
     return order_rules(rules)

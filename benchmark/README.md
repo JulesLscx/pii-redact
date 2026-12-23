@@ -44,6 +44,10 @@ that knows this project.
 first round, were committed before the fixes, and are reported separately: they were selected
 because they succeeded, so the "before" score is zero by construction.
 
+`dataset-3.jsonl` is personal data announced by its context, and harmless text built to look
+like it. `round-3-first-try` is the score of the first version of the rules, before anybody
+looked at what it missed: the later 45/45 says that these cases are handled, no more.
+
 ## How it was built, and how far to trust it
 
 - The cases were written from the challenge's list of places to test and from an audit of
@@ -58,5 +62,5 @@ because they succeeded, so the "before" score is zero by construction.
   60% of a value in one piece is a leak.
 
 `results/` holds the recorded runs: `1-original` (commit `c13f59b`), `2-bugs-fixed`, and
-`3-features`, `4-round-2-fixes`, and
-`round-2-before` / `round-2-after` for the second dataset. The `speed-*` files were measured one after the other on the same Mac.
+`3-features`, `4-round-2-fixes`, `5-labels`,
+and `round-2-*` and `round-3-*` for the other two datasets. The `speed-*` files were measured one after the other on the same Mac.

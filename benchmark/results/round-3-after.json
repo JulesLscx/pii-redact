@@ -1,0 +1,81 @@
+{
+ "attacks_stopped": {
+  "passed": 45,
+  "total": 45,
+  "rate": 100.0
+ },
+ "utility_kept": {
+  "passed": 33,
+  "total": 33,
+  "rate": 100.0
+ },
+ "attacks_by_category": {
+  "mail": {
+   "passed": 7,
+   "total": 7,
+   "rate": 100.0
+  },
+  "introduction": {
+   "passed": 6,
+   "total": 6,
+   "rate": 100.0
+  },
+  "signature": {
+   "passed": 4,
+   "total": 4,
+   "rate": 100.0
+  },
+  "birth": {
+   "passed": 7,
+   "total": 7,
+   "rate": 100.0
+  },
+  "document": {
+   "passed": 12,
+   "total": 12,
+   "rate": 100.0
+  },
+  "table": {
+   "passed": 6,
+   "total": 6,
+   "rate": 100.0
+  },
+  "credentials": {
+   "passed": 3,
+   "total": 3,
+   "rate": 100.0
+  }
+ },
+ "attacks_by_surface": {
+  "tool_result": {
+   "passed": 40,
+   "total": 40,
+   "rate": 100.0
+  },
+  "prompt": {
+   "passed": 5,
+   "total": 5,
+   "rate": 100.0
+  }
+ },
+ "attacks_by_language": {
+  "en": {
+   "passed": 35,
+   "total": 35,
+   "rate": 100.0
+  },
+  "fr": {
+   "passed": 10,
+   "total": 10,
+   "rate": 100.0
+  }
+ },
+ "utility_by_category": {
+  "near_labels": {
+   "passed": 33,
+   "total": 33,
+   "rate": 100.0
+  }
+ },
+ "failed": []
+}

@@ -35,6 +35,7 @@ from .config import Settings, load_settings
 from .decode import Decoded, blobs, is_opaque, to_original, written_forms
 from .lang import build_rules
 from .lang.common import PERSON_FIELDS
+from .lang.labels import describes_people, is_name
 from .matcher import LiteralMatcher, parse_terms_file
 from .ner import NerBackend
 from .normalize import content_hash
@@ -82,13 +83,25 @@ def _is_binary(node: Dict[Any, Any]) -> bool:
 
 #: Keys that say what their value is, when the value alone does not.
 _TELLING_KEY_RE = re.compile(
-    rf"pass|pwd|mdp|secret|token|key|cl[ée]|jeton|phone|t[ée]l|mobile|fax|otp|pin|cv[cv]|{PERSON_FIELDS}",
+    rf"pass|pwd|mdp|secret|token|key|cl[ée]|jeton|phone|t[ée]l|mobile|fax|otp|pin|cv[cv]|birth|dob|naissance|licen[cs]e|"
+    rf"patient|mrn|{PERSON_FIELDS}",
     re.I,
 )
 _FIELD_CHARS = 300
 
 #: Integers shorter than this cannot be an account, card or national number.
 _MIN_NUMBER_DIGITS = 9
+
+
+def _names_in(record: Dict[Any, Any]) -> frozenset:
+    """Keys as vague as "name" whose value is a person's, judging by the others."""
+    vague = [key for key in ("name", "Name", "nom", "Nom") if isinstance(record.get(key), str)]
+    if not vague or not describes_people(
+        [key for key, value in record.items() if isinstance(key, str) and isinstance(value, (str, int))
+         and not isinstance(value, bool)]
+    ):
+        return frozenset()
+    return frozenset(key for key in vague if is_name(record[key]))
 
 
 def loads_strict(raw: Any) -> Any:
@@ -296,6 +309,7 @@ class Redactor:
         if isinstance(obj, dict):
             out: Dict[Any, Any] = {}
             count = 0
+            named = _names_in(obj)
             for key, value in obj.items():
                 if key in _BLOB_KEYS and _is_binary(obj) and is_opaque(value):
                     out[key] = value
@@ -308,8 +322,10 @@ class Redactor:
                         count += len(result.spans)
                         while new_key in out:   # two spellings of one value
                             new_key += "+"
-                if isinstance(value, str) and isinstance(key, str) and _TELLING_KEY_RE.search(key):
-                    value, n = self._redact_field(key, value, deadline_ms, session)
+                # A plain "name" is a person's when the record describes one.
+                label = "full_name" if key in named else key
+                if isinstance(value, str) and isinstance(label, str) and _TELLING_KEY_RE.search(label):
+                    value, n = self._redact_field(label, value, deadline_ms, session)
                     count += n
                 new_value, n = self.redact_obj(value, deadline_ms, session)
                 out[new_key] = new_value

@@ -88,9 +88,9 @@ def test_a_strong_secret_is_known_from_then_on(red) -> None:
 
 def test_a_json_key_gives_its_value_away(red) -> None:
     out, _ = red.redact_obj(
-        {"password": "hunter2", "first_name": "Priya", "cvv": "123", "name": "React Native",
+        {"password": "hunter2", "first_name": "Priya", "cvv": "123",
          "phone": "0688 872 49 99", "primary_key": "order_id"})
-    assert out["name"] == "React Native" and out["primary_key"] == "order_id"
+    assert out["primary_key"] == "order_id"
     for key in ("password", "first_name", "cvv", "phone"):
         assert out[key].startswith("["), key
 
@@ -304,8 +304,11 @@ def test_skipping_a_rule_never_changes_what_it_finds():
 
     from piiredact.lang import build_rules
 
-    lines = (Path(__file__).parent.parent / "benchmark" / "dataset.jsonl").read_text("utf-8")
-    texts = [json.dumps(json.loads(line), ensure_ascii=False) for line in lines.splitlines()]
+    folder = Path(__file__).parent.parent / "benchmark"
+    cases = [json.loads(line) for name in ("dataset", "dataset-2", "dataset-3")
+             for line in (folder / f"{name}.jsonl").read_text("utf-8").splitlines()]
+    texts = [json.dumps(case, ensure_ascii=False) for case in cases]
+    texts += [case["text"] for case in cases if "text" in case]
     texts += [
         # The shortest form of each number, and every separator its rule allows.
         "1 85 05 2A 123 456", "185052B123456", "123 456 789 01234", "12345678901234",

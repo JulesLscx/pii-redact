@@ -45,6 +45,7 @@ class EntityType:
     NATIONAL_ID = "NATIONAL_ID"  # FR NIR, US SSN, UK NINO...
     TAX_ID = "TAX_ID"            # FR SIRET/SIREN/VAT, US EIN...
     PLATE = "PLATE"              # vehicle registration
+    BIRTHDATE = "BIRTHDATE"      # a date the text says somebody was born on
 
     AMOUNT = "AMOUNT"
     DATE = "DATE"
@@ -73,6 +74,7 @@ CONTEXT_IDENTIFIERS: Tuple[str, ...] = (
     EntityType.ADDR,
     EntityType.POSTAL,
     EntityType.PLATE,
+    EntityType.BIRTHDATE,
 )
 
 #: Quasi-identifiers: meaningless on their own once the identifiers are gone,
@@ -166,6 +168,10 @@ TYPE_ALIASES: Dict[str, str] = {
     "licenseplate": EntityType.PLATE,
     "immatriculation": EntityType.PLATE,
     "plaque": EntityType.PLATE,
+    "dob": EntityType.BIRTHDATE,
+    "dateofbirth": EntityType.BIRTHDATE,
+    "birthday": EntityType.BIRTHDATE,
+    "datedenaissance": EntityType.BIRTHDATE,
     "money": EntityType.AMOUNT,
     "montant": EntityType.AMOUNT,
     "currency": EntityType.AMOUNT,

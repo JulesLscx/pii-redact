@@ -82,23 +82,29 @@ We wrote the attacks, so read that score as "these attacks are handled", not as 
 all leaks". The dataset was frozen before the features were written, and the four failures
 are listed under [Limitations](#limitations).
 
-**A second round, aimed at the guard itself**: 45 attacks and 30 harmless cases, written by
-probing for what the first set lacked, and committed before the fixes. The attacks were kept
-because they worked, hence the zero.
+**Two more rounds**, each committed before the code that answers it. The second attacks the
+guard itself; its attacks were kept because they worked, hence the zero. The third is personal
+data announced by its context (mail headers, signatures, birth dates, passports, tables), with
+harmless text that looks like it (`From: Paris`, a table of package names).
 
-| | Attacks stopped | Harmless cases intact |
-|---|---|---|
-| Before the fixes | 0/45 | 23/30 |
-| **Now** | **36/45 (80%)** | **30/30** |
+| | | Attacks stopped | Harmless cases intact |
+|---|---|---|---|
+| Round 2 | before | 0/45 | 23/30 |
+| | **now** | **45/45** | **30/30** |
+| Round 3 | before | 2/45 | 33/33 |
+| | first version of the rules | 39/45 (87%) | 33/33 |
+| | **now** | **45/45** | **33/33** |
+
+The full scores were reached by looking at what failed, so the first version's 87% is the
+better estimate for text nobody has tried yet.
 
 ```bash
-uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl
+uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl    # or dataset-3.jsonl
 ```
 
 It found that subagents were handed real values, that a wildcard or an unlisted program got
 past the list of network commands, and that one document saying `Patient: Return` could
-garble the word "return" in every later conversation. The nine that remain are labelled data
-the rules do not know yet.
+garble the word "return" in every later conversation.
 
 **A dataset we did not write**: 1,500 sentences by the authors of Microsoft Presidio, next
 to Presidio with its default settings (ours: the `strict` profile, which adds IP addresses).
@@ -109,7 +115,7 @@ Share of values that were completely masked:
 | E-mail, IBAN, US SSN, IP address | 100% | 100% |
 | Card number | 99% | 97% |
 | Phone number, any country | 59% | 60% |
-| **Person's name, no context** | **8%** | **85%** |
+| **Person's name, mostly without context** | **12%** | **85%** |
 | Street address, any country | 10% | 12% |
 | Organisation, place | 0% | 20%, 58% |
 | Ordinary text masked by mistake | **0.1%** | 4.0% |
@@ -121,21 +127,21 @@ uv run python benchmark/independent.py    # --presidio to run both, see the file
 
 The two do different jobs. Presidio uses a language model to recognise names it has never
 seen. pii-redact recognises a name when something says it is one (`Mrs Lopez`,
-`Patient: …`, a `first_name` field), then finds it everywhere. It also handles what happens
+`Patient: …`, "my name is", a signature, a `first_name` column), then finds it everywhere. It also handles what happens
 around detection: restoring, tool calls, sessions, logs.
 
 **Cost**, on one machine (Python 3.15, Apple silicon), original version → now:
 
 | | before | now |
 |---|---|---|
-| 4 KB of new text | 3.7 ms | 2.4 ms |
-| same, with 5,000 known values | 33 ms | 2.6 ms |
+| 4 KB of new text | 3.7 ms | 2.5 ms |
+| same, with 5,000 known values | 33 ms | 2.7 ms |
 | 400 KB of history, already seen | 0.4 ms | 0.7 ms |
 | same history after one new value was learned | 389 ms | 14 ms |
-| 400 KB of plain history, first time | 372 ms | 251 ms |
-| 320 KB of source code, first time | 497 ms | **852 ms** |
-| 60 KB of text built to slow the rules down | 9,229 ms | 124 ms |
-| one Claude Code hook, whole process | 80 ms | 94 ms |
+| 400 KB of plain history, first time | 372 ms | 270 ms |
+| 320 KB of source code, first time | 497 ms | **894 ms** |
+| 60 KB of text built to slow the rules down | 9,229 ms | 122 ms |
+| one Claude Code hook, whole process | 80 ms | 93 ms |
 
 Source code is the slow case: it is full of words like `name`, `key` and `file`, which
 wake up most of the rules. That is about 11 ms per 4 KB, paid once per text.
@@ -216,7 +222,8 @@ To connect another host, see [docs/connectors.md](docs/connectors.md).
 
 1. **Rules** find what has a shape: API keys, private keys, passwords in assignments and
    sentences, one-time codes, e-mails, IBANs, cards, phone numbers, national and tax ids,
-   addresses, plates, and names next to a title or a label. Checksums and nearby words tell
+   addresses, plates, birth dates, passport and patient numbers after their label, and names
+   next to a title, a label, an e-mail address, or in a table. Checksums and nearby words tell
    an identifier from an ordinary number.
 2. **Known values**: once found, a value is recognised everywhere, in any case, accent,
    spacing or word order (`Amélie Roux`, `ROUX Amelie`, `amelie.roux`). The lookup is a
@@ -242,8 +249,6 @@ What still gets out, from the benchmark:
   a list with `PII_REDACT_TERMS`, or turn on spaCy with `PII_REDACT_NER=1`, which costs
   30–150 ms per document. With the Claude Code hooks it costs about a second per call, because
   each one loads the model; the proxy loads it once.
-- **Some labelled data** (second round): `From: Name <…>`, "My name is …", signatures, names in
-  CSV columns, dates of birth, passport, driving licence and medical record numbers.
 - **A value described in words**: "four one one one, then twelve ones".
 - **A file written, then uploaded**: a local file gets real values, and nothing stops a later
   command from sending that file.
@@ -257,7 +262,7 @@ And by design:
   after `Dr May`, a later "May called" stays readable. `piiredact vault add` overrides that.
 - Foreign addresses and phone numbers without a prefix or a label are mostly missed, as the
   independent dataset shows. The language packs cover French, British and American formats.
-- Amounts, dates and IP addresses stay readable by default, because the model needs them to
+- Amounts, dates other than birth dates, and IP addresses stay readable by default, because the model needs them to
   reason. `PII_REDACT_PROFILE=strict` masks them. Someone who knows the context may still
   recognise a person from what remains.
 - Tool descriptions are sent as written, and so are blocks signed by the provider.
@@ -292,7 +297,8 @@ environment variable:
 ```bash
 uv run pytest            # or scripts/test.sh, the same tests side by side
 uv run python benchmark/run.py --min-attacks 96 --min-utility 100
-uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl --min-attacks 80 --min-utility 100
+uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl --min-attacks 100 --min-utility 100
+uv run python benchmark/run.py --dataset benchmark/dataset-3.jsonl --min-attacks 100 --min-utility 100
 ```
 
 All personal data in this repository is invented. MIT licence.

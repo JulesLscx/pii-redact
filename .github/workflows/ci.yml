@@ -24,8 +24,10 @@ jobs:
         run: scripts/test.sh
       - name: Leak benchmark, may not fall below the published score
         run: uv run python benchmark/run.py --min-attacks 96 --min-utility 100
-      - name: Second round of attacks
-        run: uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl --min-attacks 80 --min-utility 100
+      - name: Second and third rounds
+        run: |
+          uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl --min-attacks 100 --min-utility 100
+          uv run python benchmark/run.py --dataset benchmark/dataset-3.jsonl --min-attacks 100 --min-utility 100
       - name: Demo
         run: uv run python examples/demo.py
       - name: The wheel installs and works on its own

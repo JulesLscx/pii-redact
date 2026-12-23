@@ -28,6 +28,8 @@ _ISSUED = (
     r"|npm_[A-Za-z0-9]{30,}|pypi-[\w\-]{40,}|hf_[A-Za-z0-9]{20,}|dop_v1_[a-f0-9]{40,}"
     r"|SG\.[\w\-]{16,}\.[\w\-]{16,}|shp(?:at|ca|pa|ss)_[a-fA-F0-9]{24,}"
     r"|AGE-SECRET-KEY-1[0-9A-Z]{40,}"
+    # The address of an incoming webhook is all it takes to post to it.
+    r"|(?:(?<=hooks\.slack\.com/services/)|(?<=discord\.com/api/webhooks/))[\w/\-]{20,}"
 )
 
 #: One of these is in every key above. To be kept in step with it.
@@ -35,13 +37,14 @@ _ISSUED_PREFIXES = (
     "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "k_live_", "k_test_",
     "whsec_", "xox", "xapp-", "AKIA", "ASIA", "AIza", "ya29.", "GOCSPX-", "npm_", "pypi-", "hf_",
     "dop_v1_", "SG.", "shpat_", "shpca_", "shppa_", "shpss_", "AGE-SECRET-KEY-1",
+    "hooks.slack.com", "discord.com/api",
 )
 
 _PASSWORD = (
     r"pass(?:word|wd|phrase|code)|pwd|mot[ _]de[ _]passe|mdp|(?<![a-z])(?:pass|pw)(?![a-z])"
 )
 _KEY = (
-    r"secret|token|api[ _\-]?key|access[_\-]?key|private[_\-]?key|auth[_\-]?key|"
+    r"secret|token|api[ _\-]?key|access[_\-]?key|account[_\-]?key|private[_\-]?key|auth[_\-]?key|"
     r"cl[ée][ _](?:api|secr[èe]te)|jeton"
 )
 #: ``token_count`` and ``password_hint`` are not the token and the password.
@@ -158,6 +161,9 @@ RULES: Tuple[Rule, ...] = (
         r"[\"']?[ \t]*(?:is|est|:|=)?[ \t]*[\"']?(\d{3,8})(?!\w)",
         labels=("code", "otp", "cvv", "cvc", "pin"),
     ),
+    # A signed link opens the file for whoever has it.
+    _rule(r"[?&](?:X-Amz-Signature|X-Goog-Signature|sig)=([\w%+/=\-]{16,})", check=_key,
+          needs=("ignature=", "sig=")),
     # A session cookie opens the account as well as the password does.
     _rule(r"sess(?:ion)?[_\-]?id=([^\s\"';,&]{12,200})", check=_key, labels=("sess",)),
 )

@@ -117,6 +117,10 @@ def worth_knowing(entity_type: str, literal: str) -> bool:
     """
     if len(literal) < MIN_LITERAL_LEN:
         return False
+    if entity_type == EntityType.BIRTHDATE:
+        # Recent dates fill logs and invoices. Looking for one of them because a
+        # text called it a birth date would garble everything of that day.
+        return re.search(r"20[2-9]\d", literal) is None
     if entity_type != EntityType.SECRET:
         return True
     letters = sum(char.isalpha() for char in literal)

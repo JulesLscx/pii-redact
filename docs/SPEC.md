@@ -55,7 +55,7 @@ SQLite vault (token → real value) ─ local, 0600, never transmitted
 ### Detection layers (execution order)
 
 1. **Token pre-reservation** — zones already containing `[TYPE_NNNN]` are frozen. This guarantees idempotence and makes repeated passes safe.
-2. **Deterministic rules** (`rules.py` + `lang/`) — neutral engine with language packs (`lang/fr.py`, `lang/en.py`) and two packs that are always active: `lang/secrets.py` (credentials) and `lang/common.py` (email, IBAN, cards, international phone numbers, IP). `PII_REDACT_LANG` selects the language packs, all of them by default; combined rules are priority-sorted for “specific before generic”.
+2. **Deterministic rules** (`rules.py` + `lang/`) — neutral engine with language packs (`lang/fr.py`, `lang/en.py`) and packs that are always active: `lang/secrets.py` (credentials), `lang/labels.py` (what the surrounding words, a mail header or a table column announce) and `lang/common.py` (email, IBAN, cards, international phone numbers, IP). `PII_REDACT_LANG` selects the language packs, all of them by default; combined rules are priority-sorted for “specific before generic”.
 3. **Literal directory** (`matcher.py`) — all already-known vault values plus user-provided terms. Once detected once, values are redetected everywhere, unanchored, in any case, accent, spacing or name order. The lookup is a hash, so its cost does not depend on how many values are known.
 4. **In-document rescan** — values discovered during the same pass are searched again in the same text (anchored first mention covers later unanchored mentions).
    Steps 2–4 also run on what the text encodes (`decode.py`): URL-encoding, HTML entities, JSON escapes, base64, hexadecimal, spelled-out or spaced addresses. Every hit is mapped back to the characters that were written.
@@ -77,7 +77,7 @@ Layers 1–4 are **fully deterministic** and always run. Layer 5 is never requir
 
 ## Key decisions and trade-offs
 
-- **Default `balanced` profile**: direct identifiers are always pseudonymized; amounts/dates only in `strict`, preserving core model reasoning.
+- **Default `balanced` profile**: direct identifiers are always pseudonymized; birth dates too; amounts and other dates only in `strict`, preserving core model reasoning.
 - **No agent-facing vault read tool**: prevents trivial exfiltration.
 - **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage. The list is of what is *local* (`policy.py`, `shell.py`), not of what is dangerous: a missing entry costs a token where a value was expected, not a leak. Shell commands are judged program by program, and again once their values are visible.
 - **MCP tools keep tokens unless listed in `[tools] local`**: an MCP server is third-party code and its name does not say where the data goes. The safe default costs one line of configuration for each server you trust (`mcp__notes__*`).
