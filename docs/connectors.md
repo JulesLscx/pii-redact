@@ -45,6 +45,16 @@ needs lower-level methods (`redact_obj`, `redact_payload`, `restore_obj`,
 - If you only want observability and no interception: model
   `piiredact/adapters/telemetry.py`.
 
+- If the host runs a command per event: model `piiredact/adapters/codex.py` or
+  `antigravity.py`. `adapters/calls.py` decides about a tool call for all of them.
+- If the host loads TypeScript: model `piiredact/hosts/pi.ts`, which keeps one
+  `piiredact serve` open and uses its `redact_request` and `call` operations.
+
+Then read what the host does when a hook crashes, and whether *every* request
+passes through it: pi sends the original request if an extension throws, and
+writes its summaries outside the request hook. `scripts/check_hosts.py` is the
+test to extend: it runs the real program against a fake model.
+
 ## 3. Common integration cases
 
 ### (a) Outbound-only redaction

@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence
 
 from . import __version__, get_redactor, reset_redactor
+from .hosts import HOSTS
 from .config import (
     CONFIG_FILENAME,
     Settings,
@@ -357,10 +358,37 @@ def _cmd_filter(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_hook(args: argparse.Namespace) -> int:
-    from .adapters.claude_code import run
+def _cmd_connect(args: argparse.Namespace) -> int:
+    path, content, note = HOSTS[args.host]()
+    if not args.write:
+        print(f"{note}\n\n{path}:\n\n{content}")
+        return 0
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "x", encoding="utf-8") as handle:
+            handle.write(content)
+    except FileExistsError:
+        if path.read_text(encoding="utf-8") == content:
+            print(f"{path} is already up to date.\n{note}")
+            return 0
+        print(f"{path} exists and was left as it is. Add this to it:\n\n{content}", file=sys.stderr)
+        return 1
+    print(f"Wrote {path}.\n{note}")
+    return 0
 
-    answer, code = run(sys.stdin.buffer.read().decode("utf-8", "replace"))
+
+def _cmd_hook(args: argparse.Namespace) -> int:
+    raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+    if args.host == "agy":
+        from .adapters.antigravity import run as run_agy
+
+        sys.stdout.write(run_agy(raw) + "\n")
+        return 0
+    if args.host == "codex":
+        from .adapters.codex import run
+    else:
+        from .adapters.claude_code import run
+    answer, code = run(raw)
     if code:
         print("pii-redact: unreadable hook event, refused", file=sys.stderr)
     else:
@@ -439,7 +467,13 @@ def build_parser() -> argparse.ArgumentParser:
     log_filter = sub.add_parser("filter", help="redact a log stream line by line")
     log_filter.set_defaults(func=_cmd_filter)
 
-    hook = sub.add_parser("hook", help="handle one Claude Code hook event on stdin")
+    connect = sub.add_parser("connect", help="show, or write, what connects a host")
+    connect.add_argument("host", choices=sorted(HOSTS))
+    connect.add_argument("--write", action="store_true", help="create the file; never changes one")
+    connect.set_defaults(func=_cmd_connect)
+
+    hook = sub.add_parser("hook", help="handle one hook event on stdin")
+    hook.add_argument("--host", choices=("claude", "codex", "agy"), default="claude")
     hook.set_defaults(func=_cmd_hook)
 
     return parser

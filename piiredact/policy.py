@@ -35,7 +35,7 @@ from .shell import python_is_local, shell_is_local
 #: Tools that read, search or change local files, as the known hosts name them.
 LOCAL_TOOLS: FrozenSet[str] = frozenset(
     """
-    read write edit multiedit notebookedit notebookread grep glob ls list
+    read write edit multiedit notebookedit notebookread grep glob find ls list
     readfile writefile editfile createfile deletefile movefile copyfile renamefile
     appendfile appendtofile readmanyfiles viewfile view replace patch applypatch
     applydiff searchfiles searchfile searchfilecontent filesearch grepsearch
@@ -54,7 +54,7 @@ SHELL_TOOLS: FrozenSet[str] = frozenset(
 )
 
 #: Argument names under which tools receive something to execute.
-COMMAND_KEYS = ("command", "cmd", "script", "code", "commands")
+COMMAND_KEYS = ("command", "cmd", "script", "code", "commands", "commandline")
 
 _NORMALISE_RE: Pattern[str] = re.compile(r"[^a-z0-9]+")
 

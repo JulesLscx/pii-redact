@@ -32,20 +32,10 @@ import re
 from typing import Any, Dict, Optional, Tuple
 
 from .. import get_redactor
-from ..payloads import contains_token, prepare_args, withhold
+from ..payloads import withhold
 from ..policy import should_restore_args
 from ..redactor import WITHHELD
-from ..uploads import explain, personal_uploads
-
-_DENY_REASON = (
-    "pii-redact: this call would send personal data to a third-party service. "
-    "Rephrase it without the personal values."
-)
-
-_DENY_UNCHECKED = (
-    "pii-redact: this call leaves the machine and could not be checked for "
-    "personal data. Run `piiredact doctor` to see why."
-)
+from .calls import DENY_UNCHECKED, judge
 
 _PROMPT_WARNING = (
     "pii-redact: personal data was detected in this message. Claude Code does "
@@ -105,7 +95,7 @@ def _fail_closed(event: Dict[str, Any]) -> Dict[str, Any]:
         if should_restore_args(str(event.get("tool_name") or ""), args=event.get("tool_input")):
             return {}
         return _hook_output(
-            name, permissionDecision="deny", permissionDecisionReason=_DENY_UNCHECKED
+            name, permissionDecision="deny", permissionDecisionReason=DENY_UNCHECKED
         )
     if name == "UserPromptSubmit":
         return {
@@ -131,25 +121,17 @@ def _pre_tool_use(event: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(tool_input, dict):
         return {}
 
-    session = _session(event)
-    new_input, changed, egress = prepare_args(red, tool, tool_input, session)
-    if egress and red.settings.block and (changed or contains_token(red, tool_input)):
-        return _hook_output(
-            "PreToolUse",
-            permissionDecision="deny",
-            permissionDecisionReason=_DENY_REASON,
-        )
-    files = personal_uploads(red, tool, tool_input, event.get("cwd")) if egress else []
-    if files:
-        # Sending them may be exactly what the user wants: only they can tell.
-        fields = {"updatedInput": new_input} if changed and not red.settings.block else {}
-        return _hook_output(
-            "PreToolUse",
-            permissionDecision="deny" if red.settings.block else "ask",
-            permissionDecisionReason=explain(red, files),
-            **fields,
-        )
-    return _hook_output("PreToolUse", updatedInput=new_input) if changed else {}
+    call = judge(red, tool, tool_input, _session(event), event.get("cwd"))
+    if call.decision == "allow":
+        return _hook_output("PreToolUse", updatedInput=call.args) if call.changed else {}
+    # Sending a file may be exactly what the user wants: only they can tell.
+    fields = {"updatedInput": call.args} if call.changed and call.decision == "ask" else {}
+    return _hook_output(
+        "PreToolUse",
+        permissionDecision=call.decision,
+        permissionDecisionReason=call.reason,
+        **fields,
+    )
 
 
 def _post_tool_use(event: Dict[str, Any]) -> Dict[str, Any]:

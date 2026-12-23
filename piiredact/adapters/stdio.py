@@ -10,12 +10,18 @@ Request::
     {"op": "restore", "text": "écris à [EMAIL_0001]"}
     {"op": "redact_args", "tool": "web_search", "args": {...}}
     {"op": "restore_args", "tool": "write_file", "args": {...}}
+    {"op": "call", "tool": "bash", "args": {...}, "cwd": "/project"}
     {"op": "learn", "type": "PERSON", "value": "Amélie"}
     {"op": "redact_request", "request": {"messages": [...]}}
     {"op": "status"}
 
 Add ``"session": "<conversation id>"`` to any request to limit what can be
 restored to the values that conversation was shown.
+
+``call`` is ``restore_args`` plus a verdict: ``decision`` is "allow", "ask" (the
+call would send a file that holds personal data) or "deny", with a ``reason``.
+``redact_request`` with ``"values": true`` also answers with the real value of
+each token in the request, for a host that shows them on the user's screen.
 
 Response::
 
@@ -39,6 +45,8 @@ from typing import Any, Dict, IO, Optional
 
 from .. import get_redactor
 from ..payloads import prepare_args, redact_request
+from ..rules import TOKEN_RE
+from .calls import judge
 
 
 def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
@@ -68,7 +76,12 @@ def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
 
     if op == "redact_request":
         new_request, count = redact_request(red, request.get("request") or {}, session)
-        return {"ok": True, "request": new_request, "count": count, "ms": _ms(started)}
+        response = {"ok": True, "request": new_request, "count": count}
+        if request.get("values"):
+            shown = {match.group() for match in TOKEN_RE.finditer(json.dumps(new_request))}
+            real = {token: red.restore(token, session) for token in shown}
+            response["values"] = {token: value for token, value in real.items() if value != token}
+        return {**response, "ms": _ms(started)}
 
     if op == "restore_args":
         new_args, changed, egress = prepare_args(
@@ -78,6 +91,11 @@ def handle_request(request: Dict[str, Any]) -> Dict[str, Any]:
         if egress:
             response["reason"] = "egress tool — arguments intentionally left tokenised"
         return response
+
+    if op == "call":
+        args = request.get("args") or {}
+        call = judge(red, str(request.get("tool") or ""), args, session, request.get("cwd"))
+        return {"ok": True, **call._asdict(), "ms": _ms(started)}
 
     if op == "learn":
         token = red.learn(

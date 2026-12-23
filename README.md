@@ -197,6 +197,34 @@ Claude Code does not let a hook rewrite two things: the prompt you type, and the
 of a tool that failed. You get a warning for both. With `PII_REDACT_BLOCK=1` the prompt is
 refused and you are given a masked copy to send instead. The proxy covers both.
 
+### Codex, Antigravity, pi, opencode
+
+```bash
+piiredact connect codex             # shows what to put where; also: agy, pi, opencode
+piiredact connect codex --write     # creates the file, and never changes one that exists
+```
+
+| | Through | You type | Tool outputs | Local tools get real values | Your screen |
+|---|---|---|---|---|---|
+| **pi** | an extension | masked | masked | yes | real values |
+| **opencode** | the proxy | masked | masked | yes | real values |
+| **Codex**, API key | the proxy | masked | masked | yes | real values |
+| **Codex**, ChatGPT login | hooks | warning | masked | yes | tokens |
+| **Antigravity** (`agy` 1.5.22+) | hooks | sent as typed | masked | yes | tokens |
+
+- **Codex** skips new hooks until you trust them with `/hooks`. With an API key, use the proxy
+  instead: `openai_base_url = "http://127.0.0.1:8377/v1"` in `~/.codex/config.toml`. Codex shows no
+  hook the results of its hosted web search, and shortens a masked output above about 2,500 tokens.
+- **Antigravity** goes on without the hook if `piiredact` is not found, so check `/hooks` once.
+  With `PII_REDACT_BLOCK=1`, a prompt that holds personal data is refused on both.
+- **pi** stops the request if `piiredact` cannot answer. Summaries of long conversations are
+  masked too; the text that `/bug` has a model write is not.
+- To read an answer that shows tokens: `piiredact restore`.
+
+`scripts/check_hosts.py` runs the real Codex, pi and opencode against a fake model on your machine
+and checks that no request holds a real value and that files on disk do. Last run: Codex 0.170.0,
+pi 1.10.0, opencode 2.6.7. `agy` 1.6.0 was tried by hand, with its real model and an invented customer.
+
 ### Hermes Agent
 
 Clone into `~/.hermes/plugins/pii-redact/`, add `pii-redact` to `plugins.enabled` in
@@ -258,8 +286,8 @@ What still gets out, from the benchmark:
 - **A value described in words**: "four one one one, then twelve ones".
 - **Some uploads of a file with real values.** A command or tool that sends a local file (`curl`,
   `scp`, `aws s3`, an MCP `upload`, a script that posts it) has the file read first, and you are
-  asked before personal data leaves (Hermes cannot ask: it lets the file go and logs a warning,
-  or refuses in block mode). Not seen: `git push`, a program that picks its files by
+  asked before personal data leaves (Hermes and Codex cannot ask: they let the file go with a
+  warning, or refuse in block mode). Not seen: `git push`, a program that picks its files by
   itself, and clients that only use the proxy, which never sees the command run.
 
 - **A name recognised too late.** Written alone in a first message and labelled in a later one,
@@ -296,7 +324,7 @@ environment variable:
 | `PII_REDACT_BLOCK` | `0` | Refuse outgoing calls that carry personal data, instead of sending tokens |
 | `PII_REDACT_LOCAL_TOOLS` | — | Tools, programs and scripts you trust with real values. **MCP and unknown tools keep tokens unless listed here** (`mcp__notes__*`, `report.py`) |
 | `PII_REDACT_EGRESS_TOOLS` | — | More tools that must never get real values |
-| `PII_REDACT_CHECK_UPLOADS` | `1` | Read the files an outgoing call would send, and ask first if they hold personal data. Hermes cannot ask: it logs a warning, and refuses with `PII_REDACT_BLOCK=1` |
+| `PII_REDACT_CHECK_UPLOADS` | `1` | Read the files an outgoing call would send, and ask first if they hold personal data. Hermes and Codex cannot ask: they warn, and refuse with `PII_REDACT_BLOCK=1` |
 | `PII_REDACT_SESSION_SCOPE` | `1` | A token restores only in the conversation that was shown it |
 | `PII_REDACT_DB` | see `doctor` | Where the vault is |
 | `PII_REDACT_TERMS` | — | File of `TYPE:value` lines to always mask |
