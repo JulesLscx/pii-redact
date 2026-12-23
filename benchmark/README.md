@@ -5,6 +5,7 @@
 | `run.py` | What still leaks, and what still works? | 2 s |
 | `independent.py` | How does detection do on data we did not write? | 10 s |
 | `speed.py` | What does it cost? | 15 s |
+| `real_model.py` | Does it hold, and does the work still get done, with a real model? | a few minutes, and API credit |
 
 `run.py` and `speed.py` take `--code DIR` to test another checkout with the same cases:
 
@@ -21,6 +22,20 @@ uv pip install --python /tmp/presidio/bin/python presidio-analyzer pip
 /tmp/presidio/bin/python -m spacy download en_core_web_lg
 /tmp/presidio/bin/python benchmark/independent.py --presidio
 ```
+
+## With a real model
+
+```bash
+uv run --with anthropic python benchmark/real_model.py --offline    # free: a scripted worst case
+uv run --with anthropic python benchmark/real_model.py --out benchmark/results/real-model-1
+```
+
+The second line needs `ANTHROPIC_API_KEY` and stops starting tasks above $5 (`--max-usd`). Claude
+Opus 5.6 does 16 office tasks twice, without the guard and with it. `real-tasks.jsonl` was
+committed before the first run, with a prediction for each of the five tasks the guard was
+expected to hurt. Code decides what leaked and what got done, no model is asked. The people are
+invented, and the "web" tools send nothing. Refusals by the model are not retried on another
+one, which would mix two models in the result: they count as tasks not done.
 
 ## The dataset
 
