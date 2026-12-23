@@ -15,11 +15,13 @@ On the way out, the request goes through the same pass as everywhere else. On
 the way back, text gets its real values, and so do the arguments of local tools;
 arguments of calls that leave the machine keep their tokens.
 
-**Which tokens may be restored** is decided per request: only those that this
-very request sent. An API call carries its whole conversation, so that is every
-token the model can legitimately know, and a guessed one stays a token. (When
-the provider keeps the conversation, ``previous_response_id``, any token issued
-by the proxy is accepted.)
+**Which tokens may be restored** is decided per request: only those that stand
+for a value this very request contained. An API call carries its whole
+conversation, so that is every value the model can legitimately refer to. A
+token that was already written in the request, in a poisoned document for
+instance, proves nothing and stays a token. When the provider keeps the
+conversation (``previous_response_id``, ``conversation``), the proxy remembers
+which tokens it issued in it.
 
 **Failing closed.** A body that cannot be read, and therefore checked, is
 refused with an explanation. Nothing about a request is ever logged.
@@ -30,14 +32,16 @@ from __future__ import annotations
 import gzip
 import json
 import re
+import threading
 import urllib.error
 import urllib.request
+from collections import Counter, OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Tuple
 
 from .. import get_redactor
 from ..payloads import PROTOCOL_KEYS, prepare_args, redact_request
-from ..redactor import Redactor
+from ..redactor import Redactor, loads_strict
 from ..rules import TOKEN_RE
 
 DEFAULT_PORT = 8377
@@ -81,15 +85,17 @@ def upstream_for(path: str) -> str:
 class Restorer:
     """Puts real values back into one answer."""
 
-    def __init__(self, redactor: Redactor, sent: str, stateful: bool = False) -> None:
+    def __init__(self, redactor: Redactor, issued: Iterable[str] = ()) -> None:
         self.redactor = redactor
-        self._sent: Set[str] = {match.group() for match in TOKEN_RE.finditer(sent)}
-        self._stateful = stateful
+        self.issued: FrozenSet[str] = frozenset(issued)
 
     def _accept(self, token: str, _value: str) -> bool:
-        return token in self._sent or (
-            self._stateful and self.redactor.vault.may_restore(SESSION, token)
-        )
+        return token in self.issued
+
+    def remember(self, answer: Any) -> None:
+        """File what was issued under the id a next request may refer to."""
+        if isinstance(answer, dict) and str(answer.get("id") or "").startswith("resp"):
+            CHAINS.put(answer["id"], self.issued)
 
     def text(self, text: str) -> str:
         return self.redactor.restore(text, accept=self._accept)
@@ -156,6 +162,36 @@ class Channel:
         return self._restore(text) if text else ""
 
 
+def _tokens(text: str) -> "Counter[str]":
+    return Counter(match.group() for match in TOKEN_RE.finditer(text))
+
+
+class _Chains:
+    """Tokens issued in the conversations that a provider keeps for the client.
+
+    In memory only: after a restart the tokens of an old conversation stay
+    tokens, which is the safe way to forget.
+    """
+
+    def __init__(self, limit: int = 10_000) -> None:
+        self._lock = threading.Lock()
+        self._limit = limit
+        self._issued: "OrderedDict[str, FrozenSet[str]]" = OrderedDict()
+
+    def get(self, key: str) -> FrozenSet[str]:
+        with self._lock:
+            return self._issued.get(key, frozenset())
+
+    def put(self, key: str, issued: FrozenSet[str]) -> None:
+        with self._lock:
+            self._issued[key] = self._issued.get(key, frozenset()) | issued
+            self._issued.move_to_end(key)
+            while len(self._issued) > self._limit:
+                self._issued.popitem(last=False)
+
+
+CHAINS = _Chains()
+
 Event = Tuple[Optional[str], Dict[str, Any]]
 
 
@@ -175,6 +211,7 @@ class Stream:
 
     def feed(self, name: Optional[str], data: Dict[str, Any]) -> Iterator[Event]:
         kind = str(data.get("type") or "")
+        self.restorer.remember(data.get("response"))
         if "choices" in data:
             events = self._openai_chat(data)
         elif "candidates" in data:
@@ -497,17 +534,26 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     def _guard(self, body: bytes, red: Redactor) -> Tuple[bytes, Restorer]:
         if not body:
-            return body, Restorer(red, "")
+            return body, Restorer(red)
         try:
-            request = json.loads(body)
-        except ValueError:
+            request = loads_strict(body)
+        except ValueError:   # not JSON, or a key written twice: which one counts?
             request = None
         if not isinstance(request, dict):
-            raise Refused(415, "only JSON requests can be checked; this one was not sent")
+            raise Refused(415, "only well-formed JSON requests can be checked; this one was not sent")
         safe, count = redact_request(red, request, SESSION)
         sent = json.dumps(safe, ensure_ascii=False)
-        stateful = bool(request.get("previous_response_id") or request.get("conversation"))
-        return (sent.encode("utf-8") if count else body), Restorer(red, sent, stateful)
+        # What redaction added, as opposed to what the request already said.
+        issued = set(_tokens(sent) - _tokens(json.dumps(request, ensure_ascii=False)))
+        conversation = request.get("conversation")
+        if isinstance(conversation, dict):
+            conversation = conversation.get("id")
+        if conversation:
+            CHAINS.put(str(conversation), frozenset(issued))
+        for key in (conversation, request.get("previous_response_id")):
+            if key:
+                issued |= CHAINS.get(str(key))
+        return (sent.encode("utf-8") if count else body), Restorer(red, issued)
 
     def _forward(self) -> None:
         # A web page can make a browser call 127.0.0.1 under a name of its own.
@@ -562,6 +608,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             restored: Any = [event for item in answer for _, event in stream.feed(None, item)]
             restored += [event for _, event in stream.end()]
         else:
+            restorer.remember(answer)
             restored = restorer.answer(answer)
         return body if restored == answer else json.dumps(restored, ensure_ascii=False).encode()
 

@@ -40,6 +40,10 @@ remove on loading: without it, secret scanners take them for real ones.
 To use it with another guard, replace the `Host` class of `run.py`, which is the only part
 that knows this project.
 
+`dataset-2.jsonl` has the same format. Its cases come from attacking the guard after the
+first round, were committed before the fixes, and are reported separately: they were selected
+because they succeeded, so the "before" score is zero by construction.
+
 ## How it was built, and how far to trust it
 
 - The cases were written from the challenge's list of places to test and from an audit of
@@ -54,4 +58,5 @@ that knows this project.
   60% of a value in one piece is a leak.
 
 `results/` holds the recorded runs: `1-original` (commit `c13f59b`), `2-bugs-fixed`, and
-`3-features`. The `speed-*` files were measured one after the other on the same Mac.
+`3-features`, `4-round-2-fixes`, and
+`round-2-before` / `round-2-after` for the second dataset. The `speed-*` files were measured one after the other on the same Mac.

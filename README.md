@@ -41,7 +41,7 @@ So the guard sits outside the model, at every point where text crosses the bound
 | Prompt, history, memory → model | Values become tokens |
 | Retrieved text, tool results → model | Values become tokens |
 | Model → local tool (write a file, `grep`) | Real values come back, so the work gets done |
-| Model → anything that leaves the machine (`curl`, web search, MCP) | Tokens stay, and real values in the arguments become tokens |
+| Model → anything not known to stay local (`curl`, web search, MCP, subagents, unknown tools and scripts) | Tokens stay, and real values in the arguments become tokens |
 | Model → you | Real values come back |
 | Your application → logs | Values become tokens |
 | Conversation A → conversation B | A token only restores where it was shown |
@@ -71,15 +71,34 @@ A value that is reformatted, or 60% of which remains, counts as a leak.
 |---|---|---|
 | Original version (`c13f59b`) | 43/131 (33%) | 54/60 |
 | After an audit and its fixes | 81/131 (62%) | 60/60 |
-| **Now** | **126/131 (96%)** | **60/60** |
+| With the features | 126/131 (96%) | 60/60 |
+| **Now** | **127/131 (97%)** | **60/60** |
 
 ```bash
 uv run python benchmark/run.py
 ```
 
 We wrote the attacks, so read that score as "these attacks are handled", not as "96% of
-all leaks". The dataset was frozen before the features of the last row were written, and
-the five failures are listed under [Limitations](#limitations).
+all leaks". The dataset was frozen before the features were written, and the four failures
+are listed under [Limitations](#limitations).
+
+**A second round, aimed at the guard itself**: 45 attacks and 30 harmless cases, written by
+probing for what the first set lacked, and committed before the fixes. The attacks were kept
+because they worked, hence the zero.
+
+| | Attacks stopped | Harmless cases intact |
+|---|---|---|
+| Before the fixes | 0/45 | 23/30 |
+| **Now** | **36/45 (80%)** | **30/30** |
+
+```bash
+uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl
+```
+
+It found that subagents were handed real values, that a wildcard or an unlisted program got
+past the list of network commands, and that one document saying `Patient: Return` could
+garble the word "return" in every later conversation. The nine that remain are labelled data
+the rules do not know yet.
 
 **A dataset we did not write**: 1,500 sentences by the authors of Microsoft Presidio, next
 to Presidio with its default settings (ours: the `strict` profile, which adds IP addresses).
@@ -219,16 +238,23 @@ and never sent as it was. The invariants, and the test that holds each of them, 
 What still gets out, from the benchmark:
 
 - **A name with nothing around it**, seen for the first time: "Is Tobias Lindqvist eligible?"
-  (3 of the 5 failures). Teach it with `piiredact vault add PERSON "Tobias Lindqvist"`, load
+  (3 of the 4 failures). Teach it with `piiredact vault add PERSON "Tobias Lindqvist"`, load
   a list with `PII_REDACT_TERMS`, or turn on spaCy with `PII_REDACT_NER=1`, which costs
-  30–150 ms per document.
+  30–150 ms per document. With the Claude Code hooks it costs about a second per call, because
+  each one loads the model; the proxy loads it once.
+- **Some labelled data** (second round): `From: Name <…>`, "My name is …", signatures, names in
+  CSV columns, dates of birth, passport, driving licence and medical record numbers.
 - **A value described in words**: "four one one one, then twelve ones".
-- **A script that hides where it sends data**: `python3 upload.py [EMAIL_0001]` looks local,
-  so it gets the real value. In the same way, an agent can write real values to a file and
-  then upload the file.
+- **A file written, then uploaded**: a local file gets real values, and nothing stops a later
+  command from sending that file.
 
 And by design:
 
+- Only known local tools and programs get real values. `grep` and `sed` do; `make`, `npm`,
+  `git commit`, or a script of yours work on tokens until you list them in
+  `PII_REDACT_LOCAL_TOOLS` (`report.py`).
+- A name that is an ordinary word is masked next to its label, but not looked for elsewhere:
+  after `Dr May`, a later "May called" stays readable. `piiredact vault add` overrides that.
 - Foreign addresses and phone numbers without a prefix or a label are mostly missed, as the
   independent dataset shows. The language packs cover French, British and American formats.
 - Amounts, dates and IP addresses stay readable by default, because the model needs them to
@@ -251,7 +277,7 @@ environment variable:
 | `PII_REDACT_ADD_TYPES`, `PII_REDACT_SKIP_TYPES`, `PII_REDACT_TYPES` | — | Adjust or replace the profile (`piiredact types`) |
 | `PII_REDACT_LANG` | `fr,en` | Active language packs |
 | `PII_REDACT_BLOCK` | `0` | Refuse outgoing calls that carry personal data, instead of sending tokens |
-| `PII_REDACT_LOCAL_TOOLS` | — | Tools you trust with real values. **MCP tools keep tokens unless listed here** (`mcp__notes__*`) |
+| `PII_REDACT_LOCAL_TOOLS` | — | Tools, programs and scripts you trust with real values. **MCP and unknown tools keep tokens unless listed here** (`mcp__notes__*`, `report.py`) |
 | `PII_REDACT_EGRESS_TOOLS` | — | More tools that must never get real values |
 | `PII_REDACT_SESSION_SCOPE` | `1` | A token restores only in the conversation that was shown it |
 | `PII_REDACT_DB` | see `doctor` | Where the vault is |
@@ -266,6 +292,7 @@ environment variable:
 ```bash
 uv run pytest            # or scripts/test.sh, the same tests side by side
 uv run python benchmark/run.py --min-attacks 96 --min-utility 100
+uv run python benchmark/run.py --dataset benchmark/dataset-2.jsonl --min-attacks 80 --min-utility 100
 ```
 
 All personal data in this repository is invented. MIT licence.

@@ -255,7 +255,7 @@ def test_egress_names_are_recognised_whatever_the_style(name: str) -> None:
     assert is_egress_tool(name) is True
 
 
-@pytest.mark.parametrize("name", ["write_file", "read_file", "execute_code", "patch", "grep"])
+@pytest.mark.parametrize("name", ["write_file", "read_file", "patch", "grep"])
 def test_local_tools_are_not_egress(name: str) -> None:
     assert should_restore_args(name) is True
 

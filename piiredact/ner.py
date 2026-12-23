@@ -56,6 +56,15 @@ class NerBackend:
         """True when the model is loaded and a pass would run in-line."""
         return self._nlp is not None
 
+    @property
+    def settled(self) -> bool:
+        """True when waiting longer would change nothing: loaded, or impossible."""
+        return self._nlp is not None or self._unavailable
+
+    def load(self) -> bool:
+        """Load the model in the calling thread. True when it can be used."""
+        return self._load() is not None
+
     def prewarm(self) -> None:
         """Load the model on a background thread.
 
@@ -92,7 +101,7 @@ class NerBackend:
             try:
                 import spacy  # noqa: PLC0415 - deliberately deferred
             except ImportError:
-                logger.info("pii-redact: spaCy not installed; NER layer disabled")
+                logger.warning("pii-redact: NER is enabled but spaCy is not installed; names are not looked for")
                 self._unavailable = True
                 return None
             for name in (self.model_name, FALLBACK_MODEL):
@@ -103,8 +112,8 @@ class NerBackend:
                     return self._nlp
                 except Exception as exc:  # model missing / incompatible
                     logger.debug("pii-redact: cannot load spaCy model %s: %s", name, exc)
-            logger.info(
-                "pii-redact: no spaCy model available (tried %s, %s); NER layer disabled",
+            logger.warning(
+                "pii-redact: NER is enabled but no spaCy model was found (tried %s, %s)",
                 self.model_name, FALLBACK_MODEL,
             )
             self._unavailable = True

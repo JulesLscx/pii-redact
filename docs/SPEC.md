@@ -24,8 +24,12 @@ No real personal data leaves the machine toward an LLM, **without breaking agent
 | I14 | A value taken from a document cannot run a command when it is restored | `test_a_document_cannot_run_a_command_through_a_token` |
 | I15 | Logs and error messages never quote a value | `test_errors_and_logs_never_quote_the_input` |
 | I16 | An encoded value is masked, and restored exactly as it was written | `test_encoded_values_are_masked_and_restored_exactly` |
-| I17 | The proxy restores only tokens the same request sent, wherever a stream cuts them | `test_a_guessed_token_stays_a_token`, `test_a_token_survives_any_chunk_size` |
+| I17 | The proxy restores only tokens that stand for a value the same request (or the conversation it continues) contained, wherever a stream cuts them | `test_a_guessed_token_stays_a_token`, `test_the_proxy_does_not_restore_a_token_planted_in_a_document`, `test_a_token_survives_any_chunk_size` |
 | I18 | A weak value (`password=admin`) is masked in place and never hunted elsewhere | `test_a_weak_password_is_masked_but_not_hunted` |
+| I19 | A tool, program or script not known to be local never receives real values | `test_an_unknown_tool_keeps_its_tokens`, `test_a_command_that_may_do_something_else_is_not_local` |
+| I20 | A document cannot get an ordinary word masked in later texts | `test_an_ordinary_word_presented_as_a_name_is_only_masked_there` |
+| I21 | A key written twice in a JSON object does not hide a value | `test_the_proxy_refuses_a_request_with_a_duplicate_key`, `test_a_tool_result_with_a_duplicate_key_is_still_checked` |
+| I22 | A text checked before every enabled layer was ready is checked again | `test_a_text_seen_before_the_model_was_ready_is_checked_again` |
 
 I6 has a price: a tool *schema* is sent as written, so a tool whose description
 contains personal data leaks it. Schemas are written by the host, not by the
@@ -75,9 +79,9 @@ Layers 1–4 are **fully deterministic** and always run. Layer 5 is never requir
 
 - **Default `balanced` profile**: direct identifiers are always pseudonymized; amounts/dates only in `strict`, preserving core model reasoning.
 - **No agent-facing vault read tool**: prevents trivial exfiltration.
-- **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage. Shell commands are judged one by one: `grep` gets real values, `curl` does not, and a command is judged again once its values are visible.
+- **Restore only for local tools**: avoids replacing LLM leakage with third-party leakage. The list is of what is *local* (`policy.py`, `shell.py`), not of what is dangerous: a missing entry costs a token where a value was expected, not a leak. Shell commands are judged program by program, and again once their values are visible.
 - **MCP tools keep tokens unless listed in `[tools] local`**: an MCP server is third-party code and its name does not say where the data goes. The safe default costs one line of configuration for each server you trust (`mcp__notes__*`).
-- **The proxy decides per request**: an API call carries its whole conversation, so the tokens it sent are the only ones the answer can legitimately contain. No session id is needed from the client. Arguments of a streamed tool call are held until complete, because their destination depends on all of them.
+- **The proxy decides per request**: an API call carries its whole conversation, so the values it contained are the only ones the answer can legitimately refer to. A token already written in the request proves nothing. No session id is needed from the client; for conversations kept by the provider, the proxy remembers in memory which tokens it issued. Arguments of a streamed tool call are held until complete, because their destination depends on all of them.
 - **Signed reasoning blocks keep their tokens**, on the way out and on the way back: one changed byte and the provider rejects the next request.
 - **Sessions**: hosts pass a conversation id, and a token shown in one conversation is inert in another. `session_scope = false` turns this off.
 - **Intentional over-detection**: false positives are acceptable because restoration is exact; false negatives are leaks.
@@ -86,5 +90,5 @@ Layers 1–4 are **fully deterministic** and always run. Layer 5 is never requir
 
 - Never-seen bare proper names without title/field anchors are not caught by deterministic layers.
 - In Claude Code, a hook cannot rewrite the user's prompt nor the error text of a *failed* tool. Both are reported to the user; block mode refuses the prompt and ends the turn. The proxy covers both.
-- The policy reads commands, it does not run them: a script that hides its network access (`python3 upload.py`) is taken for a local one, and an agent that writes real values to a file can then upload that file.
+- The policy reads commands, it does not contain them. An agent that writes real values to a file can then upload that file, and one that can replace a local program can make it do anything. A sandbox without network is the complement.
 - Cost scales linearly with size (about 1 ms/KB of ordinary text, up to 3 ms/KB of text dense with personal data); `PII_REDACT_MAX_BYTES` bounds worst-case processing by truncation with explicit model note.

@@ -203,10 +203,10 @@ def test_mcp_tools_are_remote_unless_listed() -> None:
     assert should_restore_args("mcp__notes__add", frozenset(), frozenset({"mcp__notes__*"}))
 
 
-def test_markers_match_whole_words() -> None:
-    assert should_restore_args("hexagon_local")
-    assert should_restore_args("read_example")
-    assert not should_restore_args("exa_search")
+def test_a_tool_is_local_only_when_it_is_known_to_be() -> None:
+    assert should_restore_args("read_file")
+    assert not should_restore_args("read_example")
+    assert should_restore_args("read_example", frozenset(), frozenset({"read_example"}))
 
 
 @pytest.mark.parametrize(

@@ -53,6 +53,11 @@ CREATE TABLE IF NOT EXISTS pii_grants (
     PRIMARY KEY (session, token)
 ) WITHOUT ROWID;
 
+-- Values the user registered by hand, as opposed to those found in a text.
+CREATE TABLE IF NOT EXISTS pii_taught (
+    token TEXT PRIMARY KEY
+) WITHOUT ROWID;
+
 -- Bumped on every deletion, so other processes know to drop what they cached.
 CREATE TABLE IF NOT EXISTS pii_meta (
     key TEXT PRIMARY KEY,
@@ -303,15 +308,16 @@ class Vault:
             rows = self._conn.execute(query, params).fetchall()
         return [(str(r["entity_type"]), str(r["real_value"]), str(r["token"])) for r in rows]
 
-    def entries_after(self, rowid: int) -> List[Tuple[int, str, str]]:
-        """Return ``(rowid, entity_type, real_value)`` learned after *rowid*."""
+    def entries_after(self, rowid: int) -> List[Tuple[int, str, str, bool]]:
+        """Return ``(rowid, entity_type, real_value, taught by hand)`` after *rowid*."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT rowid, entity_type, real_value FROM pii_mapping "
+                "SELECT rowid, entity_type, real_value, "
+                "token IN (SELECT token FROM pii_taught) FROM pii_mapping "
                 "WHERE rowid > ? ORDER BY rowid",
                 (rowid,),
             ).fetchall()
-        return [(int(r[0]), str(r[1]), str(r[2])) for r in rows]
+        return [(int(r[0]), str(r[1]), str(r[2]), bool(r[3])) for r in rows]
 
     def count(self) -> int:
         with self._lock:
@@ -331,20 +337,33 @@ class Vault:
         with self._lock:
             cur = self._conn.execute("DELETE FROM pii_mapping WHERE token = ?", (token,))
             self._conn.execute("DELETE FROM pii_grants WHERE token = ?", (token,))
-            self._conn.execute(
-                "INSERT INTO pii_meta(key, n) VALUES ('deletions', 1) "
-                "ON CONFLICT(key) DO UPDATE SET n = n + 1"
-            )
-            self._conn.commit()
-            self._drop_caches()
-            self._state = self._read_state()
-            self._generation += 1
+            self._conn.execute("DELETE FROM pii_taught WHERE token = ?", (token,))
+            self._rebuild_indexes()
             return cur.rowcount > 0
+
+    def _rebuild_indexes(self) -> None:
+        """Commit, and have every process forget what it derived from the table."""
+        self._conn.execute(
+            "INSERT INTO pii_meta(key, n) VALUES ('deletions', 1) "
+            "ON CONFLICT(key) DO UPDATE SET n = n + 1"
+        )
+        self._conn.commit()
+        self._drop_caches()
+        self._state = self._read_state()
+        self._generation += 1
 
     def add_literal(self, entity_type: str, value: str) -> str:
         """Register a value by hand so it is redacted from now on.
 
         This is the escape hatch for anything the rules cannot know: a
-        pseudonym, a project code name, a child's first name.
+        pseudonym, a project code name, a child's first name. It is looked for
+        everywhere, even when it is also an ordinary word.
         """
-        return self.token_for(entity_type, value)
+        with self._lock:
+            token = self.token_for(entity_type, value)
+            added = self._conn.execute(
+                "INSERT OR IGNORE INTO pii_taught(token) VALUES (?)", (token,)
+            ).rowcount
+            if added:
+                self._rebuild_indexes()
+        return token

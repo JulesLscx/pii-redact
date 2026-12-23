@@ -90,9 +90,10 @@ args, changed, egress = prepare_args(get_redactor(), tool_name, args, session)
 ```
 
 - Local tools: real values are restored before execution.
-- Calls that leave the machine (web, fetch, browser, any MCP tool not listed in
-  `[tools] local`, shell commands that use the network): tokens stay, and real
-  values the arguments contain are tokenised.
+- Everything else (web, MCP, subagents, any tool or shell program that is not
+  known to be local): tokens stay, and real values the arguments contain are
+  tokenised. If your host names its file tools in its own way, add them to
+  `LOCAL_TOOLS` in `policy.py`; until then they work on tokens.
 
 ### (d) Several conversations in one process
 

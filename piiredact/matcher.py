@@ -41,27 +41,72 @@ _EXACT_TYPES = frozenset(
     {EntityType.EMAIL, EntityType.URL, EntityType.AMOUNT, EntityType.SECRET}
 )
 
-#: Words that occur in names *and* in ordinary capitalised text. They are never
-#: matched on their own as "part of a known name"; the full name still is.
-AMBIGUOUS_PARTS: FrozenSet[str] = frozenset(
+#: Ordinary words that are also somebody's name. Alone, they are taken for the
+#: name when written with a capital in the middle of a sentence.
+NAME_WORDS: FrozenSet[str] = frozenset(
     """
-    the and for van von der den del della des las los
-    will mark grant may rose grace hope bill art chase frank april june august
-    summer autumn faith joy dean page penny rich young long short best king
-    prince bishop baker cook smart sharp stone wood woods field fields rivers
-    lake hill banks west east north south day winter miles case cash price
+    will mark grant rose grace hope bill art chase frank summer autumn faith joy dean page
+    penny rich young long short king prince bishop baker cook smart sharp stone wood woods
+    field fields rivers lake hill banks west east north south day winter miles case cash price
     france paris london ireland jordan chelsea florence sydney georgia virginia
     blanc noir petit grand legrand leblanc lebrun roy roi mercier
-    support team service services sales customer client office department
-    group company account billing contact help desk info information manager
-    build project test tests deploy release run lint install setup check node
-    python docker ubuntu linux windows main new old user users admin default
-    action actions workflow job step name first last full type value key file
-    data error warning note notes title status update create delete read write
-    monsieur madame mademoiselle maitre bonjour merci facture dossier compte
-    services equipe agence direction centre
     """.split()
 )
+
+#: Words that say nothing about anybody. A text can present one as a name
+#: ("Patient: Return"), by accident or to make every later conversation
+#: unreadable, so a name made only of these is masked where it stands and never
+#: looked for elsewhere, unless the user registered it by hand.
+ORDINARY_WORDS: FrozenSet[str] = frozenset(
+    """
+    the and for but not you your are was were has have had his her its our their this that these
+    those with from into over under about after before again then than there here when where which
+    while who whom what why how all any both each few more most other some such only own same too
+    very can could would should shall might must may did does done being been they them she him
+    one two three four five six seven eight nine ten first second third last next good better best
+    bad great small large big little high low open closed full empty early late right left true
+    false yes none null nil undefined
+    january february march april june july august september october november december
+    monday tuesday wednesday thursday friday saturday sunday today tomorrow yesterday
+    support team service services sales customer customers client clients office department group
+    company account accounts billing contact help desk info information manager order orders
+    payment invoice email mail phone address message messages report reports project projects
+    build test tests deploy release run lint install setup check node python java javascript
+    typescript rust ruby swift perl bash shell docker linux ubuntu windows macos git github npm
+    main new old user users admin root default guest host server servers database table tables
+    action actions workflow job jobs step steps name names type types value values key keys file
+    files folder path data error errors warning warnings note notes title status update create
+    delete remove read write insert select add edit change copy move save load send get set put
+    post patch find search replace sort filter list lists map array string number integer float
+    boolean object class classes function functions method methods module modules package packages
+    import export include require return returns def var let const static public private protected
+    abstract final async await yield break continue pass raise throw throws try catch except
+    finally else elif if switch loop repeat until assert print log logs debug trace test begin end
+    start stop exit close call self super lambda global local extern struct enum union interface
+    implements extends void int char bool byte long double auto register code line lines text word
+    words page pages image images link links button menu form field index count total size length
+    time date day days week weeks month months year years hour minute version branch commit merge
+    push pull request response client session token cache config settings options option example
+    sample unknown anonymous pending active inactive enabled disabled success failed failure
+    work make made take took give given use used using see show shown need want know think look
+    please thanks thank hello dear regards sincerely
+    monsieur madame mademoiselle maitre bonjour merci facture factures dossier dossiers compte
+    comptes services equipe agence direction centre les des une pour avec sans dans sur sous par
+    que qui quoi dont mais donc car est sont ete etre avoir fait faire tout tous toute toutes plus
+    moins tres bien mal oui non nom prenom adresse client fichier erreur retour nouveau nouvelle
+    janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre
+    lundi mardi mercredi jeudi vendredi samedi dimanche van von der den del della des las los
+    """.split()
+) - NAME_WORDS
+
+#: Never matched on their own as "part of a known name"; the full name still is.
+AMBIGUOUS_PARTS: FrozenSet[str] = NAME_WORDS | ORDINARY_WORDS
+
+#: Types whose values are made of words, and can therefore be ordinary ones.
+_WORD_TYPES = frozenset({EntityType.PERSON, EntityType.ORG, EntityType.LOC})
+
+#: What precedes the first word of a sentence, a heading, a list item, a quote.
+_SENTENCE_START_RE = re.compile(r"(?:^|[.!?:;\n>#*\-•\"'“«(\[|])[ \t]*$")
 
 
 def worth_knowing(entity_type: str, literal: str) -> bool:
@@ -86,6 +131,8 @@ class _Entry(NamedTuple):
     lead: int = 0
     #: Only match when the text has a capital here (parts of a longer name).
     capitalised: bool = False
+    #: Only match inside a sentence: a capital says nothing at the start of one.
+    inside: bool = False
 
 
 def _rank(entry: _Entry) -> Tuple[int, int, bool, str, Tuple[str, ...]]:
@@ -118,8 +165,8 @@ class LiteralMatcher:
             self._parts = set()
             self._size = 0
 
-    def add(self, entity_type: str, value: str) -> None:
-        """Index one value."""
+    def add(self, entity_type: str, value: str, taught: bool = False) -> None:
+        """Index one value. *taught*: the user registered it, whatever it is."""
         literal = value.strip()
         if not worth_knowing(entity_type, literal):
             return
@@ -128,6 +175,9 @@ class LiteralMatcher:
         if not matches:
             return
         words = tuple(match.group() for match in matches)
+        ordinary = entity_type in _WORD_TYPES and not taught
+        if ordinary and ORDINARY_WORDS.issuperset(words):
+            return
         exact = (
             entity_type in _EXACT_TYPES
             or matches[0].start() > 0
@@ -137,6 +187,9 @@ class LiteralMatcher:
             self._size += 1
             if exact:
                 self._insert(_Entry(entity_type, words, folded, matches[0].start()))
+                return
+            if ordinary and len(words) == 1 and words[0] in NAME_WORDS:
+                self._insert(_Entry(entity_type, words, capitalised=True, inside=True))
                 return
             self._insert(_Entry(entity_type, words))
             if entity_type != EntityType.PERSON or len(words) < 2:
@@ -219,6 +272,8 @@ class LiteralMatcher:
             if not _GAP_RE.fullmatch(gap):
                 return None
         end = words[index + size - 1][2]
+        if entry.inside and _SENTENCE_START_RE.search(text[max(0, start - 8):start]):
+            return None
         if size == 1 and entry.entity_type == EntityType.PERSON:
             # "Roux" learnt from "Amélie Roux" is a name; "roux" is a colour.
             partial = entry.capitalised or entry.words[0] in self._parts

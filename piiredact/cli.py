@@ -133,6 +133,7 @@ def _apply_cli_overrides(args: argparse.Namespace) -> None:
 
 def _cmd_redact(args: argparse.Namespace) -> int:
     _apply_cli_overrides(args)
+    get_redactor().wait_for_ner()
     result = get_redactor().redact(_read_input(args.file))
     if args.json:
         json.dump(
@@ -320,6 +321,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .adapters.stdio import serve
 
+    get_redactor().wait_for_ner()
     serve(sys.stdin, sys.stdout)
     return 0
 
@@ -328,6 +330,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
     from .adapters.proxy import make_server
 
     get_redactor().warm_up()   # a broken configuration must show now
+    get_redactor().wait_for_ner()
     server = make_server(args.port, args.upstream)
     print(f"pii-redact proxy on http://127.0.0.1:{server.server_port}", file=sys.stderr)
     try:
@@ -340,6 +343,7 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
 def _cmd_filter(args: argparse.Namespace) -> int:
     from .logfilter import filter_stream
 
+    get_redactor().wait_for_ner()
     filter_stream(sys.stdin, sys.stdout)
     return 0
 

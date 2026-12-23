@@ -91,6 +91,22 @@ _FIELD_CHARS = 300
 _MIN_NUMBER_DIGITS = 9
 
 
+def loads_strict(raw: Any) -> Any:
+    """``json.loads``, minus objects in which a key is written twice.
+
+    Python keeps the last one and forgets the others, so they would be sent
+    without having been checked.
+    """
+
+    def pairs(items: List[Tuple[str, Any]]) -> Dict[str, Any]:
+        out = dict(items)
+        if len(out) != len(items):
+            raise ValueError("duplicate key")
+        return out
+
+    return json.loads(raw, object_pairs_hook=pairs)
+
+
 def truncation_notice(languages: Sequence[str]) -> str:
     """Return the notice in the first configured language that has one."""
     for code in languages:
@@ -189,7 +205,7 @@ class Redactor:
         limit = self.settings.max_bytes
         truncated = 0 < limit < len(text)
         view = TextView(text[:limit + _CUT_MARGIN] if truncated else text)
-        found, generation = self._detect(view, digest, deadline)
+        found, generation, complete = self._detect(view, digest, deadline)
         spans = [self._to_original(view, span) for span in found]
         cut = len(view.original)
         if truncated:
@@ -203,9 +219,11 @@ class Redactor:
         self.vault.grant(session, tokens)
         # Filed under the generation the gazetteer actually saw: a value learned
         # by another thread in the meantime must not be masked by this entry.
-        self._redact_cache.put(
-            generation, digest, (redacted, tuple(spans), tokens, truncated)
-        )
+        # And not at all when a layer was skipped: the next pass may have it.
+        if complete:
+            self._redact_cache.put(
+                generation, digest, (redacted, tuple(spans), tokens, truncated)
+            )
         elapsed = (time.perf_counter() - started) * 1000
         if self.settings.log_counts and spans:
             logger.info(
@@ -340,7 +358,7 @@ class Redactor:
         stripped = payload.lstrip()
         if stripped[:1] in "{[":
             try:
-                parsed = json.loads(payload)
+                parsed = loads_strict(payload)
             except (ValueError, TypeError, RecursionError):
                 parsed = None
             if isinstance(parsed, (dict, list)):
@@ -381,12 +399,22 @@ class Redactor:
         self._load_terms_once()
         self._sync_index()
 
+    def wait_for_ner(self) -> None:
+        """Load the spaCy model now, if it is enabled.
+
+        For a process that answers one call and exits, or that has nothing to
+        do before it is ready: loading in the background would be too late.
+        """
+        if self.settings.enabled and self.settings.use_ner:
+            self.ner.load()
+
     # -- internals -----------------------------------------------------------
 
     def _detect(
         self, view: TextView, digest: str, deadline: float
-    ) -> Tuple[List[Span], int]:
-        """Return the spans of *view* and the vault generation they reflect."""
+    ) -> Tuple[List[Span], int, bool]:
+        """Return the spans of *view*, the vault generation they reflect, and
+        whether every enabled layer had its say."""
         wanted = self.settings.types
         text = view.text
 
@@ -410,11 +438,12 @@ class Redactor:
             collected.extend(form.spans(self.matcher, text, wanted))
 
         # 4. Optional NER, last and strictly budget-gated.
-        if (
-            self.settings.use_ner
-            and len(text) <= self.settings.ner_max_chars
-            and time.perf_counter() < deadline
-        ):
+        complete = True
+        if self.settings.use_ner and len(text) <= self.settings.ner_max_chars:
+            complete = self.ner.settled and time.perf_counter() < deadline
+            if not self.ner.settled:
+                self.ner.prewarm()
+        if self.settings.use_ner and complete and len(text) <= self.settings.ner_max_chars:
             by_ner = self.ner.spans(text, wanted, claimed)
             if by_ner:
                 for span in by_ner:
@@ -423,7 +452,7 @@ class Redactor:
                 generation = self._sync_index()
                 collected.extend(self.matcher.spans(text, claimed, wanted))
 
-        return merge_overlaps(collected, text), generation
+        return merge_overlaps(collected, text), generation, complete
 
     def _scan(self, text: str) -> Tuple[Tuple[Span, ...], Tuple["_Encoded", ...]]:
         """Everything the rules find: in the text, and in what it encodes."""
@@ -452,8 +481,8 @@ class Redactor:
                 self._index_row = 0
                 self._index_generation = -1
             if self._index_generation != generation:
-                for rowid, entity_type, value in self.vault.entries_after(self._index_row):
-                    self.matcher.add(entity_type, value)
+                for rowid, entity_type, value, taught in self.vault.entries_after(self._index_row):
+                    self.matcher.add(entity_type, value, taught)
                     self._index_row = rowid
                 self._index_generation = generation
             return generation

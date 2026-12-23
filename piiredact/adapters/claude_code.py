@@ -142,6 +142,7 @@ def _pre_tool_use(event: Dict[str, Any]) -> Dict[str, Any]:
 
 def _post_tool_use(event: Dict[str, Any]) -> Dict[str, Any]:
     red = get_redactor()
+    red.wait_for_ner()
     response = event.get("tool_response")
     if not red.settings.guard_tool_results or response is None:
         return {}
@@ -154,6 +155,7 @@ def _post_tool_use(event: Dict[str, Any]) -> Dict[str, Any]:
 
 def _post_tool_use_failure(event: Dict[str, Any]) -> Dict[str, Any]:
     red = get_redactor()
+    red.wait_for_ner()
     # Checking it also teaches the vault these values, so that they are masked
     # everywhere else from now on.
     _, count = red.redact_obj(event.get("error"), session=_session(event))
@@ -167,6 +169,7 @@ def _post_tool_use_failure(event: Dict[str, Any]) -> Dict[str, Any]:
 def _user_prompt_submit(event: Dict[str, Any]) -> Dict[str, Any]:
     """Warn (or block) — this event cannot rewrite the prompt text."""
     red = get_redactor()
+    red.wait_for_ner()
     prompt = str(event.get("prompt") or "")
     result = red.redact(prompt, session=_session(event))
     if not result.spans:
