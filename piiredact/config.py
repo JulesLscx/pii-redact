@@ -221,7 +221,7 @@ class Settings:
     """Extra tool names to treat as third-party egress (never restored)."""
 
     local_extra: FrozenSet[str] = frozenset()
-    """Tool names to force back to "local" despite matching an egress marker."""
+    """Tools, programs and scripts trusted with real values besides the known ones."""
 
     session_scope: bool = True
     """Restore a token only in the conversation that was shown it."""

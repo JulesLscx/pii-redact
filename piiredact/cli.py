@@ -94,7 +94,8 @@ terms = ""
 [tools]
 # Extra tool names to treat as third-party egress (never given real values).
 egress = []
-# Tool names to force back to "local" despite matching an egress marker.
+# Tools, programs and scripts that may be given real values, on top of the
+# known local ones: "mcp__notes__*", "report.py".
 local = []
 '''
 
