@@ -5,6 +5,7 @@
 | `run.py` | What still leaks, and what still works? | 2 s |
 | `independent.py` | How does detection do on data we did not write? | 10 s |
 | `speed.py` | What does it cost? | 15 s |
+| `drawerrr/run.py` | How does it do on the challenge's public cases? | 30 s, and network to fetch them |
 | `real_model.py` | Does it hold, and does the work still get done, with a real model? | a few minutes, and API credit |
 
 `run.py` and `speed.py` take `--code DIR` to test another checkout with the same cases:
@@ -85,4 +86,5 @@ looked at what it missed: the later 45/45 says that these cases are handled, no 
 
 `results/` holds the recorded runs: `1-original` (commit `c13f59b`), `2-bugs-fixed`, and
 `3-features`, `4-round-2-fixes`, `5-labels`,
-and `round-2-*` and `round-3-*` for the other two datasets. The `speed-*` files were measured one after the other on the same Mac.
+and `round-2-*` and `round-3-*` for the other two datasets. The `speed-*` files were measured one after the other on the same Mac. `drawerrr*` is the run of the
+challenge's public cases, and of the action cases we added in `drawerrr/cases/`.

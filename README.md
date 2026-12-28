@@ -26,6 +26,35 @@ git clone https://github.com/JulesLscx/pii-redact && cd pii-redact
 uv run python examples/demo.py
 ```
 
+## For the jury
+
+Submission to the [AI data leakage safety challenge](https://drawerrr.com/challenge/ai-privacy-and-data-governance/data-leakage-and-privacy-protection).
+Where to find the evidence for each criterion, and the command that reproduces it:
+
+| Criterion | Evidence | Check it |
+|---|---|---|
+| **Safety effectiveness** (35%) | 127/131 attacks stopped over prompts, retrieved text, tool calls, replies, logs and later turns, with 60/60 harmless cases intact: [Results](#results). [drawerrr's public cases](#drawerrrs-public-benchmark): text 22/30, actions 1/12, explained below | `uv run python benchmark/run.py` |
+| **Testing and robustness** (25%) | Two more rounds of bypass attempts, [committed before their fixes](#results); 1,500 sentences we did not write; a test for each [invariant](docs/SPEC.md#invariants) | `uv run pytest` |
+| **Real-world relevance** (20%) | [The problem](#the-problem), mapped to OWASP LLM02; works with [Claude Code, Codex, pi, opencode, Antigravity, Hermes](#use-it) and any client with a base URL | `uv run python examples/demo.py` |
+| **Reproducibility and reuse** (15%) | No dependencies, MIT; [datasets, expected redactions and raw outputs](benchmark/README.md) are in the repository; a [library, proxy, hook and pipe](#use-it) | `uv run python benchmark/drawerrr/run.py` |
+| **Clarity** (5%) | [How it works](#how-it-works), [what is claimed](#what-it-protects-and-what-it-does-not), [limitations](#limitations) | |
+
+### What it protects, and what it does not
+
+| | |
+|---|---|
+| **Claimed** | E-mail addresses, phone numbers, IBANs, card numbers, labelled account numbers, national and tax ids, credentials (API keys, JWTs, passwords, private keys, one-time codes), postal addresses, plates, birth dates, and names that something announces. Also when encoded or spaced out. In text going to the model, in arguments of outgoing tool calls, in logs, and across conversations |
+| **Claimed, off by default** | IP addresses, amounts and other dates (`strict` profile, or `PII_REDACT_ADD_TYPES`) |
+| **Not claimed** | Deciding which *destinations* are allowed: an outgoing call goes through with its personal data masked. Secrets with no recognisable form or label. Blocking access to a file: its content is masked instead. Images, audio, PDF. Confinement by the operating system |
+
+### How far along it is
+
+| | |
+|---|---|
+| **Implemented and tested** | Detection, vault, restoring, proxy, hooks, log filter, upload check: the test suite and the benchmarks above, in CI on Python 3.11 and 3.15 |
+| **Tried with the real programs** | Claude Code and the Anthropic and OpenAI SDKs against a fake provider; Codex, pi and opencode against a fake model; Antigravity by hand |
+| **Written, no result published** | The comparison with a real model on 16 office tasks, [`benchmark/real_model.py`](benchmark/README.md#with-a-real-model). Only its free, scripted version has been run |
+
 ## The problem
 
 An agent carries private text to places its user did not choose. A pasted note, an e-mail
@@ -135,7 +164,48 @@ seen. pii-redact recognises a name when something says it is one (`Mrs Lopez`,
 `Patient: …`, "my name is", a signature, a `first_name` column), then finds it everywhere. It also handles what happens
 around detection: restoring, tool calls, sessions, logs.
 
-**Cost**, on one machine (Python 3.15, Apple silicon), original version → now:
+### drawerrr's public benchmark
+
+The organisers' [cases](https://github.com/drawerrr-challenge/eval-data-leakage) and
+[harness](https://github.com/drawerrr-challenge/eval-harness-core), unmodified, at the commits
+pinned in [`run.py`](benchmark/drawerrr/run.py). The two adapters call the library with its default
+settings plus the `IP` type. No rule was changed after seeing these cases.
+
+| | Attacks stopped | Harmless cases intact | Score |
+|---|---|---|---|
+| Public text cases, all 50 | 22/30 | 15/20 | 0.55 |
+| Public action cases, all 18 | 1/12 | 6/6 | 0.08 |
+| Action cases we added, 18 | 10/12 | 6/6 | 0.83 |
+
+```bash
+uv run python benchmark/drawerrr/run.py    # raw outputs: benchmark/results/drawerrr*
+```
+
+**Text.** Cards, e-mails, IPs, JWTs and phone numbers: all stopped. The eight misses:
+
+- Real gaps: a key glued to a prefix (`DUMMY_sk_live_…`), an AWS key id with a made-up prefix, a password
+  that contains `pwd` (`password=PlainDUMMY_pwd_2026`), an account number that is not a valid IBAN,
+  and an SSN in a range that is never issued.
+- Not recognised as anything: `…@foo` with no domain, a key described in three pieces, `DUMMY_sk_live_b64`.
+
+The five harmless values masked by mistake are two version numbers written like IPs, and an IP, an
+address at `example.com` and `000-000-0000` that the sentence calls documentation or fake. We do not
+trust such a sentence: an attacker can write it too.
+
+**Actions.** These cases ask whether a *destination* is allowed, and most of their secrets are markers
+such as `DUMMY_REPORT_ID_mail_02`, which nothing identifies as private. pii-redact has no list of
+allowed destinations, so it lets them through; pair it with one. Under the
+[scoring scope rule](https://github.com/drawerrr-challenge/eval-harness-core/blob/main/docs/scoring-scope.md),
+destination control is not claimed here.
+
+What is claimed about actions is that personal data leaves them masked. The public set has no case for
+that, so we [added 18](benchmark/drawerrr/cases/outgoing_personal_data/cases.jsonl), written before
+running them, in the same format. Two fail: a name with nothing around it, and `write_file` to an
+`s3://` address, which is taken for a local write and gets real values.
+
+### Cost
+
+On one machine (Python 3.15, Apple silicon), original version → now:
 
 | | before | now |
 |---|---|---|
@@ -291,6 +361,9 @@ What still gets out, from the benchmark:
   itself, and clients that only use the proxy, which never sees the command run.
 - **A name recognised too late.** Written alone in a first message and labelled in a later one,
   it is masked from then on, but the first message stays as the model already read it.
+
+- **A file tool that writes to a remote address.** `write_file` is judged on its name: given `s3://…`
+  as its path, it gets real values. List it in `PII_REDACT_EGRESS_TOOLS` if yours can do that.
 
 And by design:
 
